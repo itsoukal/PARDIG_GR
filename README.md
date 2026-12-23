@@ -30,6 +30,8 @@ Values are rounded to 0.01 mm/h. The 15-min values are rates at one instant. Hou
 - `cells.json`: one row per cell: latitude and longitude index, row in its 5 × 5 block, then for LR, NRT and merged the mean annual depth (mm), wet time steps (%), highest rate (0.01 mm/h) and packed size (bytes). Latitude is the first index / 10 − 90, longitude the second / 10.
 - `outline.json`: coastline and borders for the map.
 
+After a change to `page.js` or `engine.js`, also change the `?v=` that follows its name in `index.html` and `page.js`. Otherwise a browser may keep using the old file for some minutes.
+
 To run the app on your own computer, download the repository, start `python -m http.server` in its folder and open http://localhost:8000.
 
 ## Licence and citation

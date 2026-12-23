@@ -20,7 +20,7 @@ const esc = s => String(s).replace(/[&<>"']/g, m => '&#' + m.charCodeAt(0) + ';'
 // ---------- worker ----------
 let W = null, seq = 0; const wait = new Map();
 try {
-  W = new Worker('engine.js');
+  W = new Worker('engine.js?v=de461af8');
   W.onmessage = e => { const m = e.data, w = wait.get(m.id); if (!w) return; if (m.progress) { w.p && w.p(...m.progress); return; } wait.delete(m.id); m.error ? w.no(new Error(m.error)) : w.ok(m.ok); };
   W.onerror = () => { const all = [...wait.values()]; wait.clear(); W = null; all.forEach(w => local(w.type, w.arg, w.p).then(w.ok, w.no)); };
 } catch { W = null; }
@@ -109,7 +109,6 @@ function change(list, remove) {
 }
 $('undo').onclick = () => { const h = hist.pop(); if (h) { sel = new Set(h.sel); basins = h.basins; refresh(); } };
 $('clear').onclick = () => { remember(); sel = new Set(); basins = []; refresh(); };
-$('allc').onclick = () => change(cells.map((c, m) => m));
 const cellAt = (la, lo) => byKey.get(Math.round((la + 90) * 10) + '_' + Math.round(lo * 10)) ?? -1;
 function pairs(s) { // "lat, lon" pairs; the order lon, lat is recognised because Greece lies at 34-42 N, 19-30 E
   const n = (s.match(/-?\d+(?:\.\d+)?/g) || []).map(Number), out = []; if (!n.length || n.length % 2) return [{ m: -1, t: s.trim() }];
