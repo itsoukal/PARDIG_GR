@@ -97,7 +97,7 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
       <label><input type="radio" name="step" value="15" checked>15 min<br><span style="font-size:13px">mm/h</span></label><label><input type="radio" name="step" value="60">Hourly<br><span style="font-size:13px">mm</span></label><label><input type="radio" name="step" value="1440">Daily<br><span style="font-size:13px">mm</span></label></div></fieldset>
     <fieldset><legend>File</legend><div class="pick" id="fmts">
       <label><input type="radio" name="fmt" value="nc" checked>NetCDF</label><label><input type="radio" name="fmt" value="csv">CSV</label></div>
-      <label class="chk"><input type="checkbox" id="mx"><span>Add a table of annual maxima, 15 min to 48 h</span></label></fieldset>
+      <label class="chk"><input type="checkbox" id="mx"><span>Add a table of annual maxima, 15 min to 48 h, from sliding windows</span></label></fieldset>
     <div><button type="submit" id="save" disabled>Save</button><div class="bar" id="bar" hidden><i></i></div><p id="msg" role="status"></p><p class="small" id="most">Up to 100 cells and about 10 MB per file. For larger areas, <a href="#local">download the app</a> and run it on your own computer.</p></div>
   </form>
 </main>
@@ -108,7 +108,7 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
     <div><div class="head"><div><h2>Annual maxima</h2><p class="small" id="c1s"></p></div><label class="small">Duration <select id="dur"></select></label></div><div class="ch"><svg id="s1" role="img" aria-label="Annual maximum depth per year"></svg></div></div>
     <div><div class="head"><div><h2 id="evt">Storm</h2><p class="small" id="evs"></p></div></div><div class="ch"><svg id="s2" role="img" aria-label="Rain rate every 15 min during the storm"></svg></div></div>
   </div>
-  <details><summary>Annual maxima for every duration (mm)</summary><div class="scroll"><table id="tb"></table></div></details>
+  <details><summary>Annual maxima for every duration (mm, sliding windows)</summary><div class="scroll"><table id="tb"></table></div></details>
 </section>
 <section id="local">
   <h2>Larger areas</h2>
@@ -125,6 +125,7 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
     <li>PARDIG is an experimental, AI-based estimate, not gauge data. Google reports weaker skill over high mountains.</li>
     <li>Rates stop at 75 mm/h, so the peaks of the strongest storms can be cut.</li>
     <li>The 15-min values are rates at one instant. Hourly and daily depths here assume each rate lasts 15 min.</li>
+    <li>Annual maxima are sliding-window maxima. For each duration, a window moves over the 15-min rates in steps of 15 min, and the largest depth of each calendar year (UTC) is kept. A window counts in the year in which it ends. The 15-min value is the highest single rate times 0.25 h.</li>
     <li>LR and NRT come from different inputs. Do not join them as they are, and take care with trends in LR, because its satellites changed over the years.</li>
     <li>The merged record is experimental. It is made here, not by Google, and has not been peer reviewed. It adjusts LR to NRT before 1 January 2016, per cell and season, using the years 2016–2023 that both cover. In years kept out of the fit, its 15-min annual maxima were still about 13% below NRT and its 24-h maxima about 5% above. LR is drier before about 2007 and this is not corrected.</li>
     <li>Values are rounded to 0.01 mm/h. This site holds a copy, and the NRT copy ends on 22 December 2026.</li>
@@ -133,6 +134,6 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
   <p>Code and data files: <a href="https://github.com/itsoukal/PARDIG_GR">github.com/itsoukal/PARDIG_GR</a>.</p>
 </footer>
 <script src="engine.js?v=de461af8"></script>
-<script src="page.js?v=9b394ff5"></script>
+<script src="page.js?v=cda5e5af"></script>
 </body>
 </html>

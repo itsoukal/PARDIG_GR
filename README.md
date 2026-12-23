@@ -2,7 +2,7 @@
 
 **Open the app: https://itsoukal.github.io/PARDIG_GR/**
 
-Pick 0.1° cells on a map of Greece and save their rainfall series, every 15 minutes, hourly or daily, as NetCDF or CSV. A table of annual maxima, from 15 min to 48 h, can be added. Cells can also be chosen by coordinates or with a basin outline (shapefile, GeoJSON or KML). Everything runs in the browser: there is nothing to install, and an outline stays on your computer. The page makes files of up to 100 cells and about 10 MB.
+Pick 0.1° cells on a map of Greece and save their rainfall series, every 15 minutes, hourly or daily, as NetCDF or CSV. A table of annual maxima, from 15 min to 48 h, can be added; they are [sliding-window maxima](#annual-maxima). Cells can also be chosen by coordinates or with a basin outline (shapefile, GeoJSON or KML). Everything runs in the browser: there is nothing to install, and an outline stays on your computer. The page makes files of up to 100 cells and about 10 MB.
 
 [PARDIG](https://developers.google.com/weathernext/guides/pardig) is an AI-based global rainfall estimate by Google DeepMind and Google Research. This repository holds a copy of it for the 2,101 land cells of Greece.
 
@@ -25,6 +25,16 @@ Python scripts can read the series directly from the app's files, see its `READM
 | Merged | 1999-01-01 to 2026-12-22 | Experimental: LR adjusted to NRT before 2016, then NRT unchanged. Made here, not by Google, and not peer reviewed |
 
 Values are rounded to 0.01 mm/h. The 15-min values are rates at one instant. Hourly and daily depths take each rate to last 15 min.
+
+## Annual maxima
+
+The annual maxima are sliding-window maxima. For a duration $d$, a window moves over the 15-min rates in steps of 15 min, and the largest depth of each calendar year (UTC) is kept:
+
+$$
+M_d(y) = \max_{t \in y} \left[ \Delta t \sum_{k=0}^{n-1} r(t - k \Delta t) \right], \quad n = \frac{d}{\Delta t} \qquad (1)
+$$
+
+Here $M_d(y)$ is the maximum depth (mm) of year $y$, $r(t)$ the rate (mm/h) at time stamp $t$, and $\Delta t = 0.25$ h. In Equation (1), $t$ is the last time stamp of the window, so a window counts in the year in which it ends. The 15-min maximum is the highest single rate times 0.25 h. Missing steps count as zero; only the first 31 steps of NRT are missing.
 
 ## Before you use the numbers
 
