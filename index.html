@@ -25,7 +25,7 @@ button,select,input[type=date],input[type=text]{min-height:44px;border:1px solid
 button{cursor:pointer;font-weight:500}button:hover:not(:disabled){border-color:currentColor}button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 header{padding:20px max(3vw,16px) 16px;display:grid;gap:4px}
-header p,.mut{color:var(--mut)}header a{color:inherit}
+header p,.mut{color:var(--mut)}header a,form a,#local a{color:inherit}#local{background:var(--soft);padding:28px max(3vw,16px);display:grid;gap:10px}#local ol{margin:0;padding-left:20px;max-width:70ch}
 main{display:grid;grid-template-columns:minmax(0,1fr);background:var(--sea)}
 #map{position:relative;color:#fff}
 #cv{display:block;width:100%;height:min(74vh,86vw);min-height:340px;touch-action:none;cursor:crosshair}
@@ -98,7 +98,7 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
     <fieldset><legend>File</legend><div class="pick" id="fmts">
       <label><input type="radio" name="fmt" value="nc" checked>NetCDF</label><label><input type="radio" name="fmt" value="csv">CSV</label></div>
       <label class="chk"><input type="checkbox" id="mx"><span>Add a table of annual maxima, 15 min to 48 h</span></label></fieldset>
-    <div><button type="submit" id="save" disabled>Save</button><div class="bar" id="bar" hidden><i></i></div><p id="msg" role="status"></p></div>
+    <div><button type="submit" id="save" disabled>Save</button><div class="bar" id="bar" hidden><i></i></div><p id="msg" role="status"></p><p class="small" id="most">Up to 100 cells and about 10 MB per file. For larger areas, <a href="#local">download the app</a> and run it on your own computer.</p></div>
   </form>
 </main>
 <section id="cellp">
@@ -109,6 +109,15 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
     <div><div class="head"><div><h2 id="evt">Storm</h2><p class="small" id="evs"></p></div></div><div class="ch"><svg id="s2" role="img" aria-label="Rain rate every 15 min during the storm"></svg></div></div>
   </div>
   <details><summary>Annual maxima for every duration (mm)</summary><div class="scroll"><table id="tb"></table></div></details>
+</section>
+<section id="local">
+  <h2>Larger areas</h2>
+  <p>This page makes files of up to 100 cells and about 10 MB. The same app also runs on your own computer, without these limits and without the internet.</p>
+  <ol>
+    <li>Download <a href="https://github.com/itsoukal/PARDIG_GR/archive/refs/heads/desktop.zip">the app</a> (225 MB) and unzip it.</li>
+    <li>On Windows 10 or 11, double-click <b>Start PARDIG.cmd</b>. There is nothing to install. Windows may warn you because the file comes from the internet.</li>
+    <li>On macOS or Linux, run <code>python3 app/app.py</code> in the unzipped folder. It needs Python 3.9 or later with numpy.</li>
+  </ol>
 </section>
 <footer>
   <h2>Before you use the numbers</h2>
@@ -124,6 +133,6 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
   <p>Code and data files: <a href="https://github.com/itsoukal/PARDIG_GR">github.com/itsoukal/PARDIG_GR</a>.</p>
 </footer>
 <script src="engine.js?v=de461af8"></script>
-<script src="page.js?v=679260b1"></script>
+<script src="page.js?v=9b394ff5"></script>
 </body>
 </html>

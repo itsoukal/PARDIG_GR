@@ -17,6 +17,9 @@ const val = (c, k) => c.v[S.rec][k]; // 0 mean, 1 wet %, 2 max, 3 bytes
 const size = b => b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + ' MB';
 const esc = s => String(s).replace(/[&<>"']/g, m => '&#' + m.charCodeAt(0) + ';');
 
+// Limits of one file, to keep the traffic of this free site low. A copy that runs on one's own computer has none.
+const OWN = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), MOST = OWN ? { cells: Infinity, mb: Infinity } : { cells: 100, mb: 10 };
+
 // ---------- worker ----------
 let W = null, seq = 0; const wait = new Map();
 try {
@@ -229,12 +232,14 @@ function colour() { cells.forEach(c => { c.col = shade(val(c, 0)); }); $('kper')
 const FULL = { lr: 1.25, nrt: 1.25, mrg: 1 }; // the browser packs a part of LR or NRT less tightly than the stored blocks
 function plan() {
   const n = sel.size; if (!n) return { why: 'Select at least one cell.' };
+  if (n > MOST.cells) return { why: `A file from this page holds up to ${MOST.cells} cells, and ${n.toLocaleString('en')} are selected. Remove some, or use the app for larger areas.` };
   if (!(S.d0 >= first(S.rec) && S.d1 <= last(S.rec) && S.d0 <= S.d1)) return { why: `Choose dates between ${first(S.rec)} and ${last(S.rec)}, in order.` };
   const a = step0(S.d0), b = step0(S.d1) + SP, rows = (b - a) / (S.step / 15); let src = 0, wet = 0; sel.forEach(m => { src += val(cells[m], 3); wet += val(cells[m], 1) / 100; }); src *= (b - a) / REC[S.rec].nt;
   if (S.fmt === 'csv' && rows * n > 1e8) return { why: 'This is too much for one CSV. Use NetCDF, a longer time step, fewer cells or a shorter period.' };
   const nc = S.fmt === 'nc', whole = a === 0 && b === REC[S.rec].nt;
   const est = nc ? 14e3 + rows * .08 + src * ({ 15: whole ? 1 : FULL[S.rec], 60: .55, 1440: .11 }[S.step])
     : 2e3 + rows * (S.step === 1440 ? 2 : 2.4) + src * ({ 15: 2.05, 60: .72, 1440: .11 }[S.step]); // zipped
+  if (est > MOST.mb * 1e6) return { why: `This file would be about ${Math.ceil(est / 1e5) / 10} MB, and files from this page stop at ${MOST.mb} MB. Choose ${nc ? '' : 'NetCDF, '}a longer time step, a shorter period or fewer cells, or use the app for larger areas.` };
   const y0 = +S.d0.slice(0, 4) + (S.d0.endsWith('-01-01') ? 0 : 1), y1 = +S.d1.slice(0, 4) - (S.d1.endsWith('-12-31') ? 0 : 1);
   return { a, b, est, note: S.mx && y1 < y0 ? 'The period holds no complete calendar year, so the table of annual maxima will be empty.' : '' };
 }
@@ -243,7 +248,7 @@ function refresh() {
   const n = sel.size, p = plan();
   S.sel = n === cells.length ? 'all' : [...sel].map(m => cells[m].j + '_' + cells[m].i); S.cur = cur >= 0 ? cells[cur].j + '_' + cells[cur].i : null;
   if (ready && ready.key !== request()) ready = null; // a finished file stays valid while only the cell on view changes
-  $('count').textContent = n ? n.toLocaleString('en') + (n > 1 ? ' cells selected' : ' cell selected') : 'No cells selected'; $('undo').disabled = !hist.length; $('clear').disabled = !n;
+  $('count').textContent = n ? n.toLocaleString('en') + (n > 1 ? ' cells selected' : ' cell selected') + (n > MOST.cells ? `, ${MOST.cells} at most` : '') : 'No cells selected'; $('undo').disabled = !hist.length; $('clear').disabled = !n;
   if (!busy && !ready) { $('save').disabled = !!p.why; $('save').textContent = p.why ? 'Save' : `Save about ${size(p.est)}`; if (saidFor !== request()) { saidFor = request(); $('msg').textContent = p.why || p.note || ''; } }
   try { localStorage.setItem('pardig-greece', JSON.stringify(S)); } catch {} draw();
 }
@@ -308,7 +313,7 @@ async function start() {
   try { Object.assign(S, JSON.parse(localStorage.getItem('pardig-greece') || '{}')); } catch {}
   if (!REC[S.rec]) S.rec = 'lr';
   if (!(S.d0 >= first(S.rec) && S.d1 <= last(S.rec))) { S.d0 = first(S.rec); S.d1 = last(S.rec); }
-  showForm();
+  showForm(); $('most').hidden = OWN;
   try {
     const get = u => fetch(u).then(r => { if (!r.ok) throw new Error('Could not load ' + u); return r.json(); }), [raw, o] = await Promise.all([get('cells.json'), get('outline.json')]); outline = o;
     cells = raw.map(r => ({ j: r[0], i: r[1], k: r[2], lat: r[0] / 10 - 90, lon: r[1] / 10, v: Object.fromEntries(Object.keys(REC).map(x => [x, r.slice(COLS[x], COLS[x] + 4)])) }));

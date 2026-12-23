@@ -2,9 +2,19 @@
 
 **Open the app: https://itsoukal.github.io/PARDIG_GR/**
 
-Pick 0.1° cells on a map of Greece and save their rainfall series, every 15 minutes, hourly or daily, as NetCDF or CSV. A table of annual maxima, from 15 min to 48 h, can be added. Cells can also be chosen by coordinates or with a basin outline (shapefile, GeoJSON or KML). Everything runs in the browser: there is nothing to install, and an outline stays on your computer.
+Pick 0.1° cells on a map of Greece and save their rainfall series, every 15 minutes, hourly or daily, as NetCDF or CSV. A table of annual maxima, from 15 min to 48 h, can be added. Cells can also be chosen by coordinates or with a basin outline (shapefile, GeoJSON or KML). Everything runs in the browser: there is nothing to install, and an outline stays on your computer. The page makes files of up to 100 cells and about 10 MB.
 
 [PARDIG](https://developers.google.com/weathernext/guides/pardig) is an AI-based global rainfall estimate by Google DeepMind and Google Research. This repository holds a copy of it for the 2,101 land cells of Greece.
+
+## Larger areas
+
+For more than 100 cells, up to all of Greece, run the app on your own computer. It has the same map, no such limits, and works without the internet.
+
+1. Download [the app](https://github.com/itsoukal/PARDIG_GR/archive/refs/heads/desktop.zip) (225 MB) and unzip it. It is the [`desktop`](https://github.com/itsoukal/PARDIG_GR/tree/desktop) branch of this repository.
+2. On Windows 10 or 11 (64-bit), double-click `Start PARDIG.cmd`. There is nothing to install. Windows may warn you because the file comes from the internet.
+3. On macOS or Linux, run `python3 app/app.py` in the unzipped folder. It needs Python 3.9 or later with numpy.
+
+Python scripts can read the series directly from the app's files, see its `README.txt`.
 
 ## Records
 
@@ -32,7 +42,7 @@ Values are rounded to 0.01 mm/h. The 15-min values are rates at one instant. Hou
 
 After a change to `page.js` or `engine.js`, also change the `?v=` that follows its name in `index.html` and `page.js`. Otherwise a browser may keep using the old file for some minutes.
 
-To run the app on your own computer, download the repository, start `python -m http.server` in its folder and open http://localhost:8000.
+To try a change to the page, start `python -m http.server` in the folder of this repository and open http://localhost:8000. The limits are off there.
 
 ## Licence and citation
 
