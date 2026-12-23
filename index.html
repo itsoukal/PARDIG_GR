@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PARDIG rainfall for Greece</title>
+<meta name="description" content="Pick rainfall cells on a map of Greece and save their 15-min, hourly or daily series, 1999 to 2026, from the PARDIG estimates of Google DeepMind and Google Research.">
+<link rel="canonical" href="https://itsoukal.github.io/PARDIG_GR/">
+<meta property="og:title" content="PARDIG rainfall for Greece">
+<meta property="og:description" content="Pick rainfall cells on a map of Greece and save their 15-min, hourly or daily series, 1999 to 2026, from the PARDIG estimates of Google DeepMind and Google Research.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://itsoukal.github.io/PARDIG_GR/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts/font.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1720);--ink:light-dark(#0c1c28,#eaf1f5);--mut:light-dark(#4c606e,#a3b5c0);--line:light-dark(#cfd8de,#2c3f4c);--field:light-dark(#fff,#122430);--sea:#0a2f4a;--hot:#ff8347;--bar:light-dark(#1f6fb2,#5aa9e6);--soft:light-dark(#eef3f6,#13252f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Commissioner,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
+h2{font-size:21px;line-height:1.2;margin:0 0 4px;font-weight:700}
+p{margin:0;max-width:70ch}
+button,input,select{font:inherit;color:inherit}
+button,select,input[type=date],input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--field);padding:0 12px}
+button{cursor:pointer;font-weight:500}button:hover:not(:disabled){border-color:currentColor}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+header{padding:20px max(3vw,16px) 16px;display:grid;gap:4px}
+header p,.mut{color:var(--mut)}header a{color:inherit}
+main{display:grid;grid-template-columns:minmax(0,1fr);background:var(--sea)}
+#map{position:relative;color:#fff}
+#cv{display:block;width:100%;height:min(74vh,86vw);min-height:340px;touch-action:none;cursor:crosshair}
+#cv.pan{cursor:grab}
+.tools{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:8px;right:70px;pointer-events:none}
+.tools>*,.zoom>*{pointer-events:auto}
+#map button{background:#0a2f4ae6;border-color:#ffffff55;color:#fff}
+#map button[aria-pressed=true]{background:#fff;color:#0a2f4a;border-color:#fff}
+.seg{display:flex}.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:6px 0 0 6px;margin:0}.seg button:last-child{border-radius:0 6px 6px 0}
+.zoom{position:absolute;right:12px;top:12px;display:grid;gap:8px}.zoom button{width:44px;padding:0;font-size:20px}
+.key{position:absolute;left:12px;bottom:10px;font-size:13px;line-height:1.35;background:#0a2f4acc;padding:6px 8px;border-radius:6px}
+.ramp{display:block;width:180px;height:10px;border-radius:2px;margin:4px 0 2px}.key i{font-style:normal}.key span{display:flex;justify-content:space-between}
+#tip{position:absolute;right:12px;bottom:10px;font-size:14px;background:#0a2f4acc;padding:4px 8px;border-radius:6px;max-width:55%;text-align:right}
+form{background:var(--bg);padding:20px max(3vw,16px);display:grid;gap:18px;align-content:start}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}legend,.lab{font-weight:600;padding:0;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px}.row>*{flex:1 1 auto}
+.pick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.pick label{border:1px solid var(--line);min-height:44px;display:grid;place-content:center;text-align:center;margin-left:-1px;cursor:pointer;padding:4px 8px;line-height:1.2}
+.pick label:first-of-type{border-radius:6px 0 0 6px;margin:0}.pick label:last-of-type{border-radius:0 6px 6px 0}
+.pick input{position:absolute;opacity:0;width:1px}.pick label:has(:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}.pick label:has(:focus-visible){outline:3px solid var(--hot);outline-offset:2px;z-index:1}
+.dates{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dates label{display:grid;font-size:14px;color:var(--mut)}.dates input{color:var(--ink);width:100%}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}.chk input{width:20px;height:20px;accent-color:var(--hot);flex:none}
+#save{background:var(--hot);border-color:var(--hot);color:#241003;font-weight:700;min-height:52px;font-size:17px;width:100%}
+#msg{min-height:1.5em;font-size:15px;overflow-wrap:anywhere;margin-top:6px}.bar{height:6px;background:var(--soft);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--hot)}
+.small{font-size:14px;color:var(--mut)}
+#cellp{padding:32px max(3vw,16px);display:grid;gap:20px}
+.figs{display:flex;flex-wrap:wrap;gap:8px 40px}.figs div{display:grid}.figs b{font-size:28px;line-height:1.15;font-weight:700}
+.charts{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+.ch{position:relative;margin-top:10px}.ch svg{display:block;width:100%;height:230px;overflow:visible}
+svg text{fill:var(--mut);font-size:13px}svg .g{stroke:var(--line)}svg .cut{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:4 4}svg .b{fill:var(--bar)}svg .on{fill:var(--hot)}svg .hit{fill:transparent;cursor:pointer}svg .hit:hover{fill:color-mix(in srgb,var(--ink) 9%,transparent)}
+.head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;justify-content:space-between}
+.scroll{overflow-x:auto}table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:5px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}summary{cursor:pointer;padding:10px 0;font-weight:600}
+footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;gap:12px}footer a{color:#ffc3a3}footer ul{margin:0;padding-left:20px;max-width:80ch}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 370px}#map{min-height:640px}#cv{position:absolute;inset:0;height:100%}.charts{grid-template-columns:1fr 1fr}form{padding-inline:22px}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .2s}}
+</style>
+</head>
+<body>
+<header>
+  <p class="small"><a href="https://itsoukal.github.io/">Ioannis Tsoukalas</a> · <a href="https://itsoukal.github.io/software.html">Software</a></p>
+  <h1>PARDIG rainfall for Greece</h1>
+  <p>PARDIG is an AI-based rainfall estimate by Google, every 15 minutes since 1999. Pick cells on the map, choose a record and a period, and save only that part. Each cell is 0.1° wide, about 10 km.</p>
+</header>
+<main>
+  <section id="map" aria-label="Map of the PARDIG cells">
+    <canvas id="cv" role="img" aria-label="Map of Greece with the PARDIG cells coloured by mean annual rainfall. To add cells without the map, type coordinates in the form."></canvas>
+    <div class="tools">
+      <div class="seg" id="modes"><button type="button" data-m="add" aria-pressed="true">Add</button><button type="button" data-m="del" aria-pressed="false">Remove</button><button type="button" data-m="pan" aria-pressed="false">Move map</button></div>
+    </div>
+    <div class="zoom"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">−</button><button type="button" id="zfit" aria-label="Show all of Greece">⤢</button></div>
+    <div class="key">Mean annual rainfall, <b id="kper"></b><i class="ramp" id="ramp"></i><span><i id="k0"></i><i id="k1"></i></span></div>
+    <div id="tip">Loading the grid…</div>
+  </section>
+  <form id="f">
+    <fieldset>
+      <legend id="count">No cells selected</legend>
+      <div class="row"><button type="button" id="undo">Undo</button><button type="button" id="clear">Clear</button><button type="button" id="allc">All Greece</button></div>
+      <label class="small" for="pts">Add points as latitude, longitude. Separate several with a semicolon.</label>
+      <div class="row"><input type="text" id="pts" placeholder="37.97, 23.72; 40.63, 22.94" style="flex:1 1 180px" autocomplete="off"><button type="button" id="addp" style="flex:0 1 auto">Add</button></div>
+      <button type="button" id="basin">Add a basin outline</button>
+      <input type="file" id="file" accept=".geojson,.json,.kml,.kmz,.shp,.zip" hidden>
+      <p class="small" id="selmsg">Shapefile (.zip or .shp), GeoJSON or KML, in degrees, EGSA87 or UTM 34/35N. Every cell the outline touches is added. The file stays on your computer.</p>
+    </fieldset>
+    <fieldset><legend>Record</legend><div class="pick" id="recs"></div><p class="small" id="recnote"></p></fieldset>
+    <fieldset><legend>Period (UTC)</legend>
+      <div class="dates"><label>From<input type="date" id="d0"></label><label>To, inclusive<input type="date" id="d1"></label></div>
+      <button type="button" id="full">Whole record</button></fieldset>
+    <fieldset><legend>Time step</legend><div class="pick" id="steps">
+      <label><input type="radio" name="step" value="15" checked>15 min<br><span style="font-size:13px">mm/h</span></label><label><input type="radio" name="step" value="60">Hourly<br><span style="font-size:13px">mm</span></label><label><input type="radio" name="step" value="1440">Daily<br><span style="font-size:13px">mm</span></label></div></fieldset>
+    <fieldset><legend>File</legend><div class="pick" id="fmts">
+      <label><input type="radio" name="fmt" value="nc" checked>NetCDF</label><label><input type="radio" name="fmt" value="csv">CSV</label></div>
+      <label class="chk"><input type="checkbox" id="mx"><span>Add a table of annual maxima, 15 min to 48 h</span></label></fieldset>
+    <div><button type="submit" id="save" disabled>Save</button><div class="bar" id="bar" hidden><i></i></div><p id="msg" role="status"></p></div>
+  </form>
+</main>
+<section id="cellp">
+  <div><h2 id="ct">Cell</h2><p class="mut" id="cs" role="status">Click a cell to see its record.</p></div>
+  <div class="figs" id="figs"></div>
+  <div class="charts">
+    <div><div class="head"><div><h2>Annual maxima</h2><p class="small" id="c1s"></p></div><label class="small">Duration <select id="dur"></select></label></div><div class="ch"><svg id="s1" role="img" aria-label="Annual maximum depth per year"></svg></div></div>
+    <div><div class="head"><div><h2 id="evt">Storm</h2><p class="small" id="evs"></p></div></div><div class="ch"><svg id="s2" role="img" aria-label="Rain rate every 15 min during the storm"></svg></div></div>
+  </div>
+  <details><summary>Annual maxima for every duration (mm)</summary><div class="scroll"><table id="tb"></table></div></details>
+</section>
+<footer>
+  <h2>Before you use the numbers</h2>
+  <ul>
+    <li>PARDIG is an experimental, AI-based estimate, not gauge data. Google reports weaker skill over high mountains.</li>
+    <li>Rates stop at 75 mm/h, so the peaks of the strongest storms can be cut.</li>
+    <li>The 15-min values are rates at one instant. Hourly and daily depths here assume each rate lasts 15 min.</li>
+    <li>LR and NRT come from different inputs. Do not join them as they are, and take care with trends in LR, because its satellites changed over the years.</li>
+    <li>The merged record is experimental. It is made here, not by Google, and has not been peer reviewed. It adjusts LR to NRT before 1 January 2016, per cell and season, using the years 2016–2023 that both cover. In years kept out of the fit, its 15-min annual maxima were still about 13% below NRT and its 24-h maxima about 5% above. LR is drier before about 2007 and this is not corrected.</li>
+    <li>Values are rounded to 0.01 mm/h. This site holds a copy, and the NRT copy ends on 22 December 2026.</li>
+  </ul>
+  <p>Data: <a href="https://developers.google.com/weathernext/guides/pardig">PARDIG</a>, Google DeepMind and Google Research, CC BY 4.0, rounded, repackaged and, for the merged record, adjusted here. Cite Shalev et al. (2026), arXiv:2611.13941. Outlines: Natural Earth and GSHHG. Google does not endorse this page.</p>
+  <p>Code and data files: <a href="https://github.com/itsoukal/PARDIG_GR">github.com/itsoukal/PARDIG_GR</a>.</p>
+</footer>
+<script src="engine.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
