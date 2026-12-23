@@ -4,14 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PARDIG rainfall for Greece</title>
-<meta name="description" content="Pick rainfall cells on a map of Greece and save their 15-min, hourly or daily series, 1999 to 2026, from the PARDIG estimates of Google DeepMind and Google Research.">
-<link rel="canonical" href="https://itsoukal.github.io/PARDIG_GR/">
-<meta property="og:title" content="PARDIG rainfall for Greece">
-<meta property="og:description" content="Pick rainfall cells on a map of Greece and save their 15-min, hourly or daily series, 1999 to 2026, from the PARDIG estimates of Google DeepMind and Google Research.">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://itsoukal.github.io/PARDIG_GR/">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="fonts/font.css">
+<link href="font.css" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0b1720);--ink:light-dark(#0c1c28,#eaf1f5);--mut:light-dark(#4c606e,#a3b5c0);--line:light-dark(#cfd8de,#2c3f4c);--field:light-dark(#fff,#122430);--sea:#0a2f4a;--hot:#ff8347;--bar:light-dark(#1f6fb2,#5aa9e6);--soft:light-dark(#eef3f6,#13252f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -25,7 +18,7 @@ button,select,input[type=date],input[type=text]{min-height:44px;border:1px solid
 button{cursor:pointer;font-weight:500}button:hover:not(:disabled){border-color:currentColor}button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 header{padding:20px max(3vw,16px) 16px;display:grid;gap:4px}
-header p,.mut{color:var(--mut)}header a{color:inherit}
+header p,.mut{color:var(--mut)}
 main{display:grid;grid-template-columns:minmax(0,1fr);background:var(--sea)}
 #map{position:relative;color:#fff}
 #cv{display:block;width:100%;height:min(74vh,86vw);min-height:340px;touch-action:none;cursor:crosshair}
@@ -65,9 +58,8 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
 </head>
 <body>
 <header>
-  <p class="small"><a href="https://itsoukal.github.io/">Ioannis Tsoukalas</a> · <a href="https://itsoukal.github.io/software.html">Software</a></p>
   <h1>PARDIG rainfall for Greece</h1>
-  <p>PARDIG is an AI-based rainfall estimate by Google, every 15 minutes since 1999. Pick cells on the map, choose a record and a period, and save only that part. Each cell is 0.1° wide, about 10 km.</p>
+  <p>Pick cells on the map, choose a record and a period, and save only that part. Each cell is 0.1° wide, about 10 km.</p>
 </header>
 <main>
   <section id="map" aria-label="Map of the PARDIG cells">
@@ -82,12 +74,12 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
   <form id="f">
     <fieldset>
       <legend id="count">No cells selected</legend>
-      <div class="row"><button type="button" id="undo">Undo</button><button type="button" id="clear">Clear</button></div>
+      <div class="row"><button type="button" id="undo">Undo</button><button type="button" id="clear">Clear</button><button type="button" id="allc">All Greece</button></div>
       <label class="small" for="pts">Add points as latitude, longitude. Separate several with a semicolon.</label>
       <div class="row"><input type="text" id="pts" placeholder="37.97, 23.72; 40.63, 22.94" style="flex:1 1 180px" autocomplete="off"><button type="button" id="addp" style="flex:0 1 auto">Add</button></div>
       <button type="button" id="basin">Add a basin outline</button>
       <input type="file" id="file" accept=".geojson,.json,.kml,.kmz,.shp,.zip" hidden>
-      <p class="small" id="selmsg">Shapefile (.zip or .shp), GeoJSON or KML, in degrees, EGSA87 or UTM 34/35N. Every cell the outline touches is added. The file stays on your computer.</p>
+      <p class="small" id="selmsg">Shapefile (.zip or .shp), GeoJSON or KML, in degrees, EGSA87 or UTM 34/35N. Every cell the outline touches is added.</p>
     </fieldset>
     <fieldset><legend>Record</legend><div class="pick" id="recs"></div><p class="small" id="recnote"></p></fieldset>
     <fieldset><legend>Period (UTC)</legend>
@@ -118,12 +110,11 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
     <li>The 15-min values are rates at one instant. Hourly and daily depths here assume each rate lasts 15 min.</li>
     <li>LR and NRT come from different inputs. Do not join them as they are, and take care with trends in LR, because its satellites changed over the years.</li>
     <li>The merged record is experimental. It is made here, not by Google, and has not been peer reviewed. It adjusts LR to NRT before 1 January 2016, per cell and season, using the years 2016–2023 that both cover. In years kept out of the fit, its 15-min annual maxima were still about 13% below NRT and its 24-h maxima about 5% above. LR is drier before about 2007 and this is not corrected.</li>
-    <li>Values are rounded to 0.01 mm/h. This site holds a copy, and the NRT copy ends on 22 December 2026.</li>
+    <li>Values are rounded to 0.01 mm/h. This page holds a copy, and the NRT copy ends on 22 December 2026.</li>
   </ul>
-  <p>Data: <a href="https://developers.google.com/weathernext/guides/pardig">PARDIG</a>, Google DeepMind and Google Research, CC BY 4.0, rounded, repackaged and, for the merged record, adjusted here. Cite Shalev et al. (2026), arXiv:2611.13941. Outlines: Natural Earth and GSHHG. Google does not endorse this page.</p>
-  <p>Code and data files: <a href="https://github.com/itsoukal/PARDIG_GR">github.com/itsoukal/PARDIG_GR</a>.</p>
+  <p>Data: <a href="https://developers.google.com/weathernext/guides/pardig">PARDIG</a>, Google DeepMind and Google Research, CC BY 4.0, rounded, repackaged and, for the merged record, adjusted here. Cite Shalev et al. (2026), arXiv:2611.13941. Outlines: Natural Earth and GSHHG. Google does not endorse this app.</p>
 </footer>
-<script src="engine.js?v=de461af8"></script>
-<script src="page.js?v=679260b1"></script>
+<script src="engine.js"></script>
+<script src="page.js"></script>
 </body>
 </html>

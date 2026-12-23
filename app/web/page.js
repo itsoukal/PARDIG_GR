@@ -18,9 +18,10 @@ const size = b => b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : (b / 1e6)
 const esc = s => String(s).replace(/[&<>"']/g, m => '&#' + m.charCodeAt(0) + ';');
 
 // ---------- worker ----------
+const APP = PARDIG.app; // set when the page runs from the Python app, which then does the reading and saving
 let W = null, seq = 0; const wait = new Map();
-try {
-  W = new Worker('engine.js?v=de461af8');
+if (!APP) try {
+  W = new Worker('engine.js');
   W.onmessage = e => { const m = e.data, w = wait.get(m.id); if (!w) return; if (m.progress) { w.p && w.p(...m.progress); return; } wait.delete(m.id); m.error ? w.no(new Error(m.error)) : w.ok(m.ok); };
   W.onerror = () => { const all = [...wait.values()]; wait.clear(); W = null; all.forEach(w => local(w.type, w.arg, w.p).then(w.ok, w.no)); };
 } catch { W = null; }
@@ -109,6 +110,7 @@ function change(list, remove) {
 }
 $('undo').onclick = () => { const h = hist.pop(); if (h) { sel = new Set(h.sel); basins = h.basins; refresh(); } };
 $('clear').onclick = () => { remember(); sel = new Set(); basins = []; refresh(); };
+$('allc').onclick = () => change(cells.map((c, m) => m));
 const cellAt = (la, lo) => byKey.get(Math.round((la + 90) * 10) + '_' + Math.round(lo * 10)) ?? -1;
 function pairs(s) { // "lat, lon" pairs; the order lon, lat is recognised because Greece lies at 34-42 N, 19-30 E
   const n = (s.match(/-?\d+(?:\.\d+)?/g) || []).map(Number), out = []; if (!n.length || n.length % 2) return [{ m: -1, t: s.trim() }];
@@ -233,7 +235,7 @@ function plan() {
   const a = step0(S.d0), b = step0(S.d1) + SP, rows = (b - a) / (S.step / 15); let src = 0, wet = 0; sel.forEach(m => { src += val(cells[m], 3); wet += val(cells[m], 1) / 100; }); src *= (b - a) / REC[S.rec].nt;
   if (S.fmt === 'csv' && rows * n > 1e8) return { why: 'This is too much for one CSV. Use NetCDF, a longer time step, fewer cells or a shorter period.' };
   const nc = S.fmt === 'nc', whole = a === 0 && b === REC[S.rec].nt;
-  const est = nc ? 14e3 + rows * .08 + src * ({ 15: whole ? 1 : FULL[S.rec], 60: .55, 1440: .11 }[S.step])
+  const est = nc ? 14e3 + rows * .08 + src * ({ 15: whole ? 1 : FULL[S.rec], 60: .55, 1440: .11 }[S.step]) : APP ? rows * ((S.rec === 'mrg' ? 26 : 17) + 2 * n + wet * { 15: 2.9, 60: 5.7, 1440: 24 }[S.step]) // plain text
     : 2e3 + rows * (S.step === 1440 ? 2 : 2.4) + src * ({ 15: 2.05, 60: .72, 1440: .11 }[S.step]); // zipped
   const y0 = +S.d0.slice(0, 4) + (S.d0.endsWith('-01-01') ? 0 : 1), y1 = +S.d1.slice(0, 4) - (S.d1.endsWith('-12-31') ? 0 : 1);
   return { a, b, est, note: S.mx && y1 < y0 ? 'The period holds no complete calendar year, so the table of annual maxima will be empty.' : '' };
@@ -256,6 +258,7 @@ $('f').onsubmit = async e => {
   try {
     const blob = await ask('build', { rec: S.rec, cells: [...sel].map(m => pack(cells[m])), a: p.a, b: p.b, step: S.step, format: S.fmt, maxima: S.mx, name: fn }, (d, n) => { $('bar').firstChild.style.width = 100 * d / n + '%'; $('msg').textContent = `Preparing cell ${d} of ${n}…`; });
     busy = false; $('bar').hidden = true;
+    if (APP) { refresh(); APP.saved(blob, $('msg'), size); return; } // the app has written the files
     if (key !== request()) { refresh(); $('msg').textContent = 'The selection changed while the file was being made. Press Save again.'; return; }
     ready = { blob, fn: fn + '.zip', key }; give();
   } catch (err) { busy = false; $('bar').hidden = true; refresh(); $('msg').textContent = 'The file could not be made: ' + err.message; }
