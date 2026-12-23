@@ -28,8 +28,10 @@ From Python (3.9 or later, with numpy)
 
 Before you use the numbers
   PARDIG is an experimental, AI-based estimate, not gauge data. Rates stop at 75 mm/h.
-  Do not join LR and NRT as they are. The merged record is experimental: it is made here, not by
-  Google, and not peer reviewed. Do not use it for trends. The page and the README beside each saved file say more.
+  Do not join LR and NRT as they are. The merged record is experimental: made here, not by
+  Google, and not peer reviewed. Do not use it for trends. Annual maxima are sliding-window maxima: a window moves over
+  the 15-min rates in steps of 15 min and counts in the calendar year (UTC) in which it ends.
+  The page and the README beside each saved file say more.
 
 Data      PARDIG, Google DeepMind and Google Research, CC BY 4.0, rounded, repackaged and,
           for the merged record, adjusted here. Google does not endorse this version.
