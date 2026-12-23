@@ -126,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/engine.js":
             body = body.replace(b"/*CONFIG*/", json.dumps({
                 "REC": {k: {"name": r["name"], "long": r["long"], "t0": int((pardig.START + r["day0"]).astype("M8[ms]").astype(int)), "nt": r["nt"]} for k, r in pardig.REC.items()},
-                "JOIN": pardig.JOIN, "DUR": pardig.DUR, "DUR_NAME": pardig.DUR_NAME, "FOLDER": output_folder()}).encode())
+                "JOIN": pardig.JOIN, "ZONES": pardig.ZONES, "DUR": pardig.DUR, "DUR_NAME": pardig.DUR_NAME, "FOLDER": output_folder()}).encode())
         self.reply(body, TYPES[os.path.splitext(FILES[path])[1]])
 
     do_HEAD = do_GET
@@ -156,10 +156,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def inspect(self, q):
         """The whole series of one cell and its annual maxima: length of the JSON (uint32), JSON, int16 values."""
-        rec, cell = q["rec"], tuple(q["cell"])
-        if rec not in pardig.REC or cell not in pardig.cells():
-            raise ValueError("unknown record or cell")
-        v = pardig.values(rec, cell, 0, pardig.REC[rec]["nt"])
+        rec, cell, zone = q["rec"], tuple(q["cell"]), q.get("zone", 0)
+        if rec not in pardig.REC or cell not in pardig.cells() or zone not in pardig.ZONES:
+            raise ValueError("unknown record, cell or time zone")
+        v = pardig.values(rec, cell, 0, pardig.REC[rec]["nt"], 4 * zone)
         years = [{"year": y["year"], "total": y["total"] * 0.0025, "depth": [d * 0.0025 for d in y["depth"]], "end": y["end"]} for y in pardig.maxima(v, 0, rec)]
         head = json.dumps(years).encode()
         head += b" " * (-len(head) % 4)
@@ -190,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
                     line(progress=[done, total])  # fails, and so stops the work, when the page is closed
 
             try:
-                made, size = pardig.build(folder, *job, progress)
+                made, size = pardig.build(folder, *job, progress, q.get("zone", 0))
             except ConnectionError:
                 raise
             except Exception as e:

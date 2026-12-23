@@ -3,14 +3,15 @@
 const PARDIG = (() => {
   const CONFIG = /*CONFIG*/;
   async function post(path, body) {
+    if (!CONFIG.ZONES) throw new Error('The app has been updated. Close its black window, start it again and reload this page.'); // an older app.py is still running
     let r;
     try { r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PARDIG': '1' }, body: JSON.stringify(body) }); }
     catch { throw new Error('The app has stopped. Start it again, then reload this page.'); }
     if (!r.ok) throw new Error(await r.text());
     return r;
   }
-  async function inspect({ rec, cell }) {
-    const b = await (await post('/api/inspect', { rec, cell: [cell.j, cell.i] })).arrayBuffer(), n = new DataView(b).getUint32(0, true);
+  async function inspect({ rec, cell, zone }) {
+    const b = await (await post('/api/inspect', { rec, cell: [cell.j, cell.i], zone })).arrayBuffer(), n = new DataView(b).getUint32(0, true);
     return { years: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), q: new Int16Array(b, 4 + n) };
   }
   async function build(o, progress = () => {}) {
@@ -36,5 +37,5 @@ const PARDIG = (() => {
     open.onclick = () => post('/api/open', { folder: r.folder }).catch(err => { el.textContent = 'The folder could not be opened: ' + err.message; });
     el.replaceChildren(`Saved ${size(r.size)} in ${r.folder}`, open);
   }
-  return { ...CONFIG, inspect, build, app: { saved } };
+  return { ...CONFIG, lagOf: zone => 4 * zone, zoneName: zone => zone ? 'UTC+' + zone : 'UTC', inspect, build, app: { saved } };
 })();

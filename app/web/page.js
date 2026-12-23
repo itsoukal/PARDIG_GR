@@ -6,12 +6,13 @@ const LIM = [300, 1500];
 const COLS = { lr: 3, nrt: 7, mrg: 11 }; // first column of each record in cells.json: mean, wet %, max, bytes
 const PLACES = [['Athens', 37.98, 23.73], ['Thessaloniki', 40.64, 22.94], ['Patras', 38.25, 21.73], ['Heraklion', 35.34, 25.13], ['Larissa', 39.64, 22.42], ['Ioannina', 39.66, 20.85], ['Xanthi', 41.13, 24.89], ['Rhodes', 36.43, 28.22], ['Kalamata', 37.04, 22.11], ['Mytilene', 39.1, 26.55]];
 let cells = [], byKey = new Map(), sel = new Set(), hist = [], cur = -1, outline = null, basins = [];
-let S = { rec: 'lr', d0: '1999-01-01', d1: '2023-12-31', step: 15, fmt: 'nc', mx: false, dur: 6, sel: ['1280_237'], cur: '1280_237' };
+let S = { rec: 'lr', d0: '1999-01-01', d1: '2023-12-31', zone: 2, step: 15, fmt: 'nc', mx: false, dur: 6, sel: ['1280_237'], cur: '1280_237' };
 let info = null, evYear = -1, busy = false, ready = null;
 
 const ymd = t => new Date(t).toISOString().slice(0, 10);
 const last = r => ymd(REC[r].t0 + (REC[r].nt / SP - 1) * DAY), first = r => ymd(REC[r].t0);
 const step0 = d => (Date.parse(d + 'T00:00Z') - REC[S.rec].t0) / 9e5;
+const zoneText = () => S.zone ? `Athens time (${PARDIG.zoneName(S.zone)})` : 'UTC';
 const name = c => (c.j / 10 - 90).toFixed(1) + '°N ' + (c.i / 10).toFixed(1) + '°E';
 const val = (c, k) => c.v[S.rec][k]; // 0 mean, 1 wet %, 2 max, 3 bytes
 const size = b => b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + ' MB';
@@ -215,9 +216,9 @@ $('dur').innerHTML = PARDIG.DUR_NAME.map((n, k) => `<option value="${k}">${n.rep
 $('ramp').style.background = 'linear-gradient(90deg,' + RAMP.join() + ')'; $('k0').textContent = LIM[0] + ' mm'; $('k1').textContent = LIM[1] + ' mm or more';
 const NOTES = { lr: 'Long record, a fixed archive made from ERA5 and older satellites. Best for statistics that need many years.', nrt: 'Near-real-time record from ECMWF HRES and geostationary satellites. Google updates it every 6 hours; this copy is fixed.',
   mrg: 'Experimental. One series: LR adjusted to NRT up to 1 January 2016, then NRT unchanged. Each time step carries its source. Not for trends, and less certain before 2007.' };
-const joined = PARDIG.JOIN; // merged record: first step taken from NRT
+const joined = () => PARDIG.JOIN + PARDIG.lagOf(S.zone); // merged record: first step taken from NRT
 function showForm() {
-  for (const [n, v] of [['rec', S.rec], ['step', S.step], ['fmt', S.fmt]]) document.querySelector(`[name=${n}][value="${v}"]`).checked = true;
+  for (const [n, v] of [['rec', S.rec], ['zone', S.zone], ['step', S.step], ['fmt', S.fmt]]) document.querySelector(`[name=${n}][value="${v}"]`).checked = true;
   for (const d of ['d0', 'd1']) { $(d).min = first(S.rec); $(d).max = last(S.rec); $(d).value = S[d]; } $('mx').checked = S.mx; $('dur').value = S.dur; $('recnote').textContent = NOTES[S.rec];
 }
 function setRec(r) {
@@ -225,7 +226,7 @@ function setRec(r) {
   if (whole || S.d1 < first(r) || S.d0 > last(r)) { S.d0 = first(r); S.d1 = last(r); } else { if (S.d0 < first(r)) S.d0 = first(r); if (S.d1 > last(r)) S.d1 = last(r); }
   colour(); showForm(); if (cur >= 0) look(cur);
 }
-$('f').onchange = e => { const t = e.target; if (t.name === 'rec') setRec(t.value); else if (t.name === 'step') S.step = +t.value; else if (t.name === 'fmt') S.fmt = t.value; else if (t.id === 'mx') S.mx = t.checked; else if (t.id === 'd0' || t.id === 'd1') S[t.id] = t.value; else return; refresh(); };
+$('f').onchange = e => { const t = e.target; if (t.name === 'rec') setRec(t.value); else if (t.name === 'zone') { S.zone = +t.value; if (cur >= 0) look(cur); } else if (t.name === 'step') S.step = +t.value; else if (t.name === 'fmt') S.fmt = t.value; else if (t.id === 'mx') S.mx = t.checked; else if (t.id === 'd0' || t.id === 'd1') S[t.id] = t.value; else return; refresh(); };
 $('full').onclick = () => { S.d0 = first(S.rec); S.d1 = last(S.rec); showForm(); refresh(); };
 function colour() { cells.forEach(c => { c.col = shade(val(c, 0)); }); $('kper').textContent = first(S.rec).slice(0, 4) + '–' + (S.rec === 'lr' ? '2023' : '2025'); tip(); draw(); }
 const FULL = { lr: 1.25, nrt: 1.25, mrg: 1 }; // the browser packs a part of LR or NRT less tightly than the stored blocks
@@ -240,7 +241,7 @@ function plan() {
   const y0 = +S.d0.slice(0, 4) + (S.d0.endsWith('-01-01') ? 0 : 1), y1 = +S.d1.slice(0, 4) - (S.d1.endsWith('-12-31') ? 0 : 1);
   return { a, b, est, note: S.mx && y1 < y0 ? 'The period holds no complete calendar year, so the table of annual maxima will be empty.' : '' };
 }
-const request = () => JSON.stringify([S.rec, S.d0, S.d1, S.step, S.fmt, S.mx, S.sel]); // what the file depends on
+const request = () => JSON.stringify([S.rec, S.d0, S.d1, S.zone, S.step, S.fmt, S.mx, S.sel]); // what the file depends on
 function refresh() {
   const n = sel.size, p = plan();
   S.sel = n === cells.length ? 'all' : [...sel].map(m => cells[m].j + '_' + cells[m].i); S.cur = cur >= 0 ? cells[cur].j + '_' + cells[cur].i : null;
@@ -253,10 +254,10 @@ let saidFor = ''; // the request that the message below the button belongs to
 $('f').onsubmit = async e => {
   e.preventDefault(); if (busy) return; if (ready) return give(); const p = plan(); if (p.why) return;
   busy = true; $('save').disabled = true; $('bar').hidden = false; $('bar').firstChild.style.width = 0; $('msg').textContent = 'Preparing the file…';
-  const one = cells[[...sel][0]], fn = `pardig_${S.rec}_${sel.size > 1 ? sel.size + 'cells' : one.lat.toFixed(1) + 'N_' + one.lon.toFixed(1) + 'E'}_${S.d0.replace(/-/g, '')}_${S.d1.replace(/-/g, '')}_${{ 15: '15min', 60: '1h', 1440: '1d' }[S.step]}`;
+  const one = cells[[...sel][0]], fn = `pardig_${S.rec}_${sel.size > 1 ? sel.size + 'cells' : one.lat.toFixed(1) + 'N_' + one.lon.toFixed(1) + 'E'}_${S.d0.replace(/-/g, '')}_${S.d1.replace(/-/g, '')}_${{ 15: '15min', 60: '1h', 1440: '1d' }[S.step]}_${S.zone ? 'athens' : 'utc'}`;
   const key = request();
   try {
-    const blob = await ask('build', { rec: S.rec, cells: [...sel].map(m => pack(cells[m])), a: p.a, b: p.b, step: S.step, format: S.fmt, maxima: S.mx, name: fn }, (d, n) => { $('bar').firstChild.style.width = 100 * d / n + '%'; $('msg').textContent = `Preparing cell ${d} of ${n}…`; });
+    const blob = await ask('build', { rec: S.rec, cells: [...sel].map(m => pack(cells[m])), a: p.a, b: p.b, step: S.step, format: S.fmt, maxima: S.mx, name: fn, zone: S.zone }, (d, n) => { $('bar').firstChild.style.width = 100 * d / n + '%'; $('msg').textContent = `Preparing cell ${d} of ${n}…`; });
     busy = false; $('bar').hidden = true;
     if (APP) { refresh(); APP.saved(blob, $('msg'), size); return; } // the app has written the files
     if (key !== request()) { refresh(); $('msg').textContent = 'The selection changed while the file was being made. Press Save again.'; return; }
@@ -273,12 +274,12 @@ function give() {
 let lookNo = 0;
 async function look(m) {
   cur = m; const c = cells[m], me = ++lookNo; refresh(); $('ct').textContent = 'Cell ' + name(c); $('cs').textContent = 'Reading its ' + REC[S.rec].name + ' series…';
-  try { const r = await ask('inspect', { rec: S.rec, cell: pack(c) }); if (me !== lookNo) return; info = r; evYear = -1; showCell(); }
+  try { const r = await ask('inspect', { rec: S.rec, cell: pack(c), zone: S.zone }); if (me !== lookNo) return; info = r; evYear = -1; showCell(); }
   catch (err) { if (me === lookNo) $('cs').textContent = err.message; }
 }
 function showCell() {
   const c = cells[cur], y = info.years;
-  $('cs').textContent = `${REC[S.rec].name}, complete years ${y[0].year} to ${y[y.length - 1].year}. ${S.rec === 'mrg' ? 'Years left of the line are adjusted LR, the others NRT. ' : ''}The orange bar is the storm shown beside it; click another year to see its storm.`;
+  $('cs').textContent = `${REC[S.rec].name}, complete years ${y[0].year} to ${y[y.length - 1].year}, ${zoneText()}. ${S.rec === 'mrg' ? 'Years left of the line are adjusted LR, the others NRT. ' : ''}The orange bar is the storm shown beside it; click another year to see its storm.`;
   $('figs').innerHTML = [[Math.round(val(c, 0)) + ' mm', 'mean annual depth'], [val(c, 1).toFixed(1) + '%', 'of time steps are wet'], [(val(c, 2) / 100).toFixed(1) + ' mm/h', val(c, 2) >= 7490 ? 'highest rate, at the 75 mm/h cap' : 'highest rate']].map(([a, b]) => `<div><b>${a}</b><span class="small">${b}</span></div>`).join('');
   $('tb').innerHTML = '<tr><th>Year</th><th>Total</th>' + PARDIG.DUR_NAME.map(n => `<th>${n.replace('min', ' min').replace('h', ' h')}</th>`).join('') + '</tr>' + y.map(r => `<tr><td>${r.year}</td><td>${r.total.toFixed(0)}</td>${r.depth.map(v => `<td>${v.toFixed(1)}</td>`).join('')}</tr>`).join('');
   charts();
@@ -298,7 +299,7 @@ function charts() {
   if (S.rec === 'mrg') { const m = y.findIndex(r => r.year === 2016), x = f.L + m * bw; if (m > 0) $('s1').innerHTML += `<line class="cut" x1="${x}" x2="${x}" y1="4" y2="${f.h - f.B}"/><text x="${x - 6}" y="11" text-anchor="end">adjusted LR</text><text x="${x + 6}" y="11">NRT</text>`; }
   const R = y[e], pad = Math.max(12, Math.round(d * .25)), a = Math.max(0, R.end[k] - d - pad), b = Math.min(info.q.length, R.end[k] + pad), q = Array.from(info.q.subarray(a, b), v => Math.max(0, v) / 100), f2 = frame($('s2'), Math.max(...q, .1), 'mm/h'), w = (f2.w - f2.L) / q.length, T = s => new Date(REC[S.rec].t0 + s * 9e5), hm = s => T(s).toISOString().slice(11, 16), dm = s => T(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   let peak = R.end[k] - d; for (let s = peak; s < R.end[k]; s++) if (info.q[s] > info.q[peak]) peak = s;
-  $('evt').textContent = 'Storm of ' + T(peak).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) + (S.rec === 'mrg' ? peak < joined ? ', adjusted LR' : ', NRT' : ''); $('evs').textContent = `Rate every 15 min, UTC. Orange marks the ${dn} with the most rain, ${R.depth[k].toFixed(1)} mm.`;
+  $('evt').textContent = 'Storm of ' + T(peak).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) + (S.rec === 'mrg' ? peak < joined() ? ', adjusted LR' : ', NRT' : ''); $('evs').textContent = `Rate every 15 min, ${zoneText()}. Orange marks the ${dn} with the most rain, ${R.depth[k].toFixed(1)} mm.`;
   const tk = [1, 2, 4, 8, 12, 24, 48, 96].find(s => s * w >= 76) || 96; let ax = ''; for (let s = Math.ceil(a / tk) * tk; s < b; s += tk) { const x = f2.L + (s - a) * w; if (x > f2.L + 14 && x < f2.w - 22) ax += `<text x="${x}" y="${f2.h - 6}" text-anchor="middle">${s % 96 ? hm(s) : dm(s)}</text>`; }
   const g2 = w > 5 ? 1.5 : 0.3;
   $('s2').innerHTML = f2.o + ax + q.map((v, m) => { const x = f2.L + m * w, t = f2.Y(v), on = a + m >= R.end[k] - d && a + m < R.end[k]; return (v ? `<rect class="b${on ? ' on' : ''}" x="${x}" width="${Math.max(.8, w - g2)}" y="${t}" height="${f2.h - f2.B - t}"/>` : '') + `<rect class="hit" style="cursor:default" x="${x}" width="${w}" y="${f2.T}" height="${f2.h - f2.B - f2.T}"><title>${dm(a + m)} ${hm(a + m)}: ${v.toFixed(2)} mm/h</title></rect>`; }).join('');
@@ -309,7 +310,7 @@ $('dur').onchange = () => { S.dur = +$('dur').value; refresh(); charts(); };
 // ---------- start ----------
 async function start() {
   try { Object.assign(S, JSON.parse(localStorage.getItem('pardig-greece') || '{}')); } catch {}
-  if (!REC[S.rec]) S.rec = 'lr';
+  if (!REC[S.rec]) S.rec = 'lr'; if (S.zone !== 0) S.zone = 2;
   if (!(S.d0 >= first(S.rec) && S.d1 <= last(S.rec))) { S.d0 = first(S.rec); S.d1 = last(S.rec); }
   showForm();
   try {

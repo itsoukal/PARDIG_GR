@@ -82,9 +82,12 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
       <p class="small" id="selmsg">Shapefile (.zip or .shp), GeoJSON or KML, in degrees, EGSA87 or UTM 34/35N. Every cell the outline touches is added.</p>
     </fieldset>
     <fieldset><legend>Record</legend><div class="pick" id="recs"></div><p class="small" id="recnote"></p></fieldset>
-    <fieldset><legend>Period (UTC)</legend>
+    <fieldset><legend>Period</legend>
       <div class="dates"><label>From<input type="date" id="d0"></label><label>To, inclusive<input type="date" id="d1"></label></div>
       <button type="button" id="full">Whole record</button></fieldset>
+    <fieldset><legend>Time zone</legend><div class="pick" id="zones">
+      <label><input type="radio" name="zone" value="2" checked>Athens (UTC+2)</label><label><input type="radio" name="zone" value="0">UTC</label></div>
+      <p class="small">For the charts and the files. Athens time is winter time all year, so in summer it is 1 h behind the clock.</p></fieldset>
     <fieldset><legend>Time step</legend><div class="pick" id="steps">
       <label><input type="radio" name="step" value="15" checked>15 min<br><span style="font-size:13px">mm/h</span></label><label><input type="radio" name="step" value="60">Hourly<br><span style="font-size:13px">mm</span></label><label><input type="radio" name="step" value="1440">Daily<br><span style="font-size:13px">mm</span></label></div></fieldset>
     <fieldset><legend>File</legend><div class="pick" id="fmts">
@@ -108,7 +111,7 @@ footer{background:var(--sea);color:#fff;padding:28px max(3vw,16px);display:grid;
     <li>PARDIG is an experimental, AI-based estimate, not gauge data. Google reports weaker skill over high mountains.</li>
     <li>Rates stop at 75 mm/h, so the peaks of the strongest storms can be cut.</li>
     <li>The 15-min values are rates at one instant. Hourly and daily depths here assume each rate lasts 15 min.</li>
-    <li>Annual maxima are sliding-window maxima. For each duration, a window moves over the 15-min rates in steps of 15 min, and the largest depth of each calendar year (UTC) is kept. A window counts in the year in which it ends. The 15-min value is the highest single rate times 0.25 h.</li>
+    <li>Annual maxima are sliding-window maxima. For each duration, a window moves over the 15-min rates in steps of 15 min, and the largest depth of each calendar year, in the chosen time zone, is kept. A window counts in the year in which it ends. The 15-min value is the highest single rate times 0.25 h.</li>
     <li>LR and NRT come from different inputs. Do not join them as they are, and take care with trends in LR, because its satellites changed over the years.</li>
     <li>The merged record is experimental. It is made here, not by Google, and has not been peer reviewed. It adjusts LR to NRT before 1 January 2016, per cell and season, using the years 2016–2023 that both cover. In years kept out of the fit, its 15-min annual maxima were still about 13% below NRT and its 24-h maxima about 5% above. LR is drier before about 2007 and this is not corrected.</li>
     <li>Values are rounded to 0.01 mm/h. This page holds a copy, and the NRT copy ends on 22 December 2026.</li>

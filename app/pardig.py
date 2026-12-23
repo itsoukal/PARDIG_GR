@@ -5,7 +5,8 @@ app.py uses this module. It also works on its own:
     import pardig
     time, rain = pardig.series(37.97, 23.72, "merged", "2016-01-01", "2016-12-31", step=60)
 
-15-min values are rates in mm/h. Hourly and daily values are depths in mm. Times are UTC.
+15-min values are rates in mm/h. Hourly and daily values are depths in mm.
+Times are UTC+2 all year (Athens winter time, zone=2) or UTC (zone=0).
 Needs Python 3.9 or later and numpy.
 
 Data files, <record>_<latitude block>.bin: the bytes "PARDIG1\\n", the number of cells n and of chunks m (uint32),
@@ -34,6 +35,10 @@ DAY = 96                            # steps in one day
 START = np.datetime64("1999-01-01")  # first day of LR and of the merged record
 JOIN_DAY = 6209 * DAY               # merged record: step of 2016-01-01 00:00, where the NRT files start
 JOIN = JOIN_DAY + 31                # and of 07:45, the first NRT value
+# Zones: 0 is UTC and 2 is UTC+2 all year (Athens winter time). The stored steps count from 00:00 UTC. Everywhere else a step counts
+# from 00:00 of the chosen zone, so step s is the stored step s - lag. In UTC+2 the first 2 h of a record are missing, and its last
+# 2 h fall after the last whole day.
+ZONES = (0, 2)
 CAP = 75.0                          # largest rate in PARDIG, mm/h
 DUR = [1, 2, 4, 8, 12, 24, 48, 96, 192]  # durations of the annual maxima, in steps
 DUR_NAME = ["15min", "30min", "1h", "2h", "3h", "6h", "12h", "24h", "48h"]
@@ -54,11 +59,24 @@ MERGE = ("Before 2016-01-01 07:45 UTC the merged series is LR adjusted to NRT by
          "remain about 13% below NRT and 24-h maxima about 5% above. LR is relatively drier before about 2007, which this does not correct, "
          "so treat 1999-2006 as lower confidence and do not use the merged series for trends.")
 COPY = "2026-12-23: copied from the Zarr stores in gs://pardig_1 and rounded from float32 to 0.01 mm/h."
-NOTE = {
+NOTE = {  # UTC stands for the chosen zone, see note()
     15: "Instantaneous rate at the time stamp, not a 15-min total. Rates are capped at 75 mm/h in the source.",
     60: "Hourly total from the four 15-min rates at :00, :15, :30 and :45, each taken to last 15 min. The time stamp is the start of the hour, UTC.",
     1440: "Daily total from the 96 rates of the UTC day, each taken to last 15 min. The time stamp is the start of the day, UTC.",
 }
+
+
+def zone_name(zone):
+    return f"UTC+{zone}" if zone else "UTC"
+
+
+def note(step, zone):
+    return NOTE[step].replace("UTC", zone_name(zone))
+
+
+def _first_step(a, step, zone):
+    """15-min and hourly files start at the first stored step."""
+    return max(a, 4 * zone) if step < 1440 else a
 
 
 class DataError(Exception):
@@ -196,14 +214,25 @@ def adjusted(cell, a, b):
     return out.ravel()
 
 
-def values(rec, cell, a, b):
-    """Steps a to b - 1 of any record as int16, in 0.01 mm/h, -1 = missing. For the merged record, a and b must fall on whole days."""
+def values(rec, cell, a, b, lag=0):
+    """Steps a to b - 1 of any record as int16, in 0.01 mm/h, -1 = missing."""
+    if not lag:
+        return stored(rec, cell, a, b)
+    out, start = np.full(b - a, -1, np.int16), max(a, lag)
+    if b > start:
+        out[start - a:] = stored(rec, cell, start - lag, b - lag)
+    return out
+
+
+def stored(rec, cell, a, b):
+    """The stored steps a to b - 1 of any record."""
     if rec != "mrg":
         return raw(rec, cell, a, b)
     out = np.empty(b - a, np.int16)
     if a < JOIN:
         e = min(b, JOIN)
-        out[:e - a] = adjusted(cell, a, min(b, JOIN_DAY + DAY))[:e - a]
+        day = a // DAY * DAY  # the adjustment works on whole UTC days
+        out[:e - a] = adjusted(cell, day, min(-(-b // DAY) * DAY, JOIN_DAY + DAY))[a - day:e - day]
     if b > JOIN:
         s = max(a, JOIN)
         out[s - a:] = raw("nrt", cell, s - JOIN_DAY, b - JOIN_DAY)
@@ -221,7 +250,7 @@ def aggregate(q, f):
 
 
 def flags(a, n, f):
-    """Source of n totals of f steps from step a of the merged record: 1 adjusted LR, 2 NRT, 3 both."""
+    """Source of n totals of f steps from the stored step a of the merged record: 1 adjusted LR, 2 NRT, 3 both."""
     s = a + np.arange(n, dtype=np.int64) * f
     return np.where(s + f <= JOIN, 1, np.where(s >= JOIN, 2, 3)).astype(np.int8)
 
@@ -259,18 +288,22 @@ def _step(rec, day, end=False):
     return s
 
 
-def series(lat, lon, record="merged", first=None, last=None, step=15):
-    """Times (UTC) and values of the cell that holds a point. record: "lr", "nrt" or "merged". step: 15, 60 or 1440 min.
-    first and last are dates, both included. Missing values are NaN."""
+def series(lat, lon, record="merged", first=None, last=None, step=15, zone=2):
+    """Times and values of the cell that holds a point. record: "lr", "nrt" or "merged". step: 15, 60 or 1440 min.
+    first and last are dates, both included. zone: 2 for UTC+2 all year (Athens winter time) or 0 for UTC; it holds for the
+    times, days and dates. Missing values are NaN."""
     rec = {"merged": "mrg"}.get(record, record)
     if rec not in REC or step not in NOTE:
         raise ValueError('record is "lr", "nrt" or "merged", and step is 15, 60 or 1440')
+    if zone not in ZONES:
+        raise ValueError("zone is 2 for UTC+2 (Athens winter time) or 0 for UTC")
     cell, f = cell_at(lat, lon), step // 15
     a = _step(rec, first) if first else 0
     b = _step(rec, last, True) if last else REC[rec]["nt"]
     if b <= a:
         raise ValueError("The last day is before the first")
-    v = aggregate(values(rec, cell, a, b), f)
+    a = _first_step(a, step, zone)
+    v = aggregate(values(rec, cell, a, b, 4 * zone), f)
     t = (START + REC[rec]["day0"]).astype("M8[m]") + (a + np.arange(len(v)) * f) * 15
     return t, np.where(v < 0, np.nan, v * (0.01 if f == 1 else 0.0025))
 
@@ -423,19 +456,19 @@ def _each(work, items, tick):
         pool.shutdown(wait=True, cancel_futures=True)
 
 
-def _netcdf(path, rec, order, a, b, step, tick, keep):
-    r, f = REC[rec], step // 15
+def _netcdf(path, rec, order, day, b, step, zone, tick, keep):
+    r, f, lag, a = REC[rec], step // 15, 4 * zone, _first_step(day, step, zone)
     n = (b - a) // f
     kind, size = ("i2" if f == 1 else "i4"), min(CHUNK, n)
     count, j1, i0 = -(-n // size), max(c[0] for c in order), min(c[1] for c in order)
     nj, ni = j1 - min(c[0] for c in order) + 1, max(c[1] for c in order) - i0 + 1  # rows run from north to south, as GDAL expects with a GeoTransform
-    whole = rec != "mrg" and f == 1 and a == 0 and b == r["nt"]
+    whole = rec != "mrg" and f == 1 and a == lag and b == r["nt"]
 
     def work(c):
-        q = None if whole and not keep else values(rec, c, a, b)
+        q = None if whole and not keep else values(rec, c, day, b, lag)
         if whole:
             return q, streams(rec, c)
-        v = aggregate(q, f)
+        v = aggregate(q[a - day:], f)
         return q, [_packed(v, m, size) for m in range(count)]
 
     with open(path, "wb") as out, contextlib.closing(_each(work, order, tick)) as jobs:
@@ -453,20 +486,20 @@ def _netcdf(path, rec, order, a, b, step, tick, keep):
             return [_text("CLASS", "DIMENSION_SCALE"), _text("NAME", name), _number("_Netcdf4Dimid", "i4", number, True)] + extra
 
         minutes = ((a + np.arange(n, dtype=np.int64) * f) * 15 + r["day0"] * 1440).astype("<i4")
-        times = along_time("i4", minutes, scale("time", 0, [_text("units", "minutes since 1999-01-01 00:00:00"), _text("calendar", "proleptic_gregorian"), _text("standard_name", "time"), _text("axis", "T")]))
+        times = along_time("i4", minutes, scale("time", 0, [_text("units", "minutes since 1999-01-01 00:00:00" + (f" +{zone:02d}:00" if zone else "")), _text("calendar", "proleptic_gregorian"), _text("standard_name", "time"), _text("axis", "T")]))
         lat = h.contiguous("f8", [nj], (j1 - np.arange(nj) - 900) / 10, scale("lat", 1, [_text("units", "degrees_north"), _text("standard_name", "latitude"), _text("axis", "Y")]))
         lon = h.contiguous("f8", [ni], (i0 + np.arange(ni)) / 10, scale("lon", 2, [_text("units", "degrees_east"), _text("standard_name", "longitude"), _text("axis", "X")]))
         rain = h.chunked(kind, [n, nj, ni], [size, 1, 1], chunks, [
             h.dimension_list([times, lat, lon]), _number("_Netcdf4Coordinates", "i4", [0, 1, 2]), _number("_FillValue", kind, -1),
             _number("scale_factor", "f8", 0.01 if f == 1 else 0.0025), _number("add_offset", "f8", 0), _text("units", "mm h-1" if f == 1 else "mm"),
             _text("long_name", {15: "Precipitation rate", 60: "Hourly precipitation", 1440: "Daily precipitation"}[step]), _text("grid_mapping", "crs"),
-            _text("cell_methods", "time: point" if f == 1 else "time: sum"), _text("comment", NOTE[step])])
+            _text("cell_methods", "time: point" if f == 1 else "time: sum"), _text("comment", note(step, zone))])
         # GeoTransform lets GDAL (terra, QGIS) place a file that has a single row or column of cells
         crs = h.contiguous("i4", [], 0, [_text("grid_mapping_name", "latitude_longitude"), _number("semi_major_axis", "f8", 6378137, True), _number("inverse_flattening", "f8", 298.257223563, True),
                                          _text("spatial_ref", _WGS84), _text("GeoTransform", f"{(i0 - 0.5) / 10} 0.1 0 {(j1 - 899.5) / 10} 0 -0.1")])
         links = dict(time=times, lat=lat, lon=lon, crs=crs, precipitation=rain)
         if rec == "mrg":  # the source is the same for every cell, so it is stored once per time step
-            links["source_flag"] = along_time("i1", flags(a, n, f), [
+            links["source_flag"] = along_time("i1", flags(a - lag, n, f), [
                 h.dimension_list([times]), _number("_Netcdf4Coordinates", "i4", [0]), _number("_FillValue", "i1", -1),
                 _text("long_name", "Record that the values of this time step come from"), _number("flag_values", "i1", [1, 2, 3]), _text("flag_meanings", " ".join(FLAG[1:]))])
         h.finish(links, [_text("Conventions", "CF-1.8"), _text("title", r["name"] + " precipitation, selected cells in Greece"), _text("source", LICENCE), _text("license", "CC BY 4.0"),
@@ -486,13 +519,13 @@ def _texts(v, unit):
     return np.array(["" if x < 0 else num(x * unit) for x in u.tolist()], object)[at.reshape(-1)].tolist()
 
 
-def _csv(path, rec, order, a, b, step, tick, keep):
-    r, f = REC[rec], step // 15
+def _csv(path, rec, order, day, b, step, zone, tick, keep):
+    r, f, lag, a = REC[rec], step // 15, 4 * zone, _first_step(day, step, zone)
     n, columns = (b - a) // f, {}
 
     def work(c):
-        q = values(rec, c, a, b)
-        return q, aggregate(q, f)
+        q = values(rec, c, day, b, lag)
+        return q, aggregate(q[a - day:], f)
 
     with contextlib.closing(_each(work, order, tick)) as jobs:
         for c, (q, v) in jobs:
@@ -501,9 +534,9 @@ def _csv(path, rec, order, a, b, step, tick, keep):
                 keep(c, q)
     names = sorted(columns, key=lambda c: (-c[0], c[1]))  # north to south, west to east
     merged, t0 = rec == "mrg", (START + r["day0"]).astype("M8[m]")
-    source = flags(a, n, f) if merged else None
+    source = flags(a - lag, n, f) if merged else None
     with open(path, "w", encoding="ascii", newline="") as out:
-        out.write("time_utc," + ("source," if merged else "") + ",".join(f"{(j - 900) / 10:.1f}N_{i / 10:.1f}E" for j, i in names) + "\n")
+        out.write((f"time_utc_plus_{zone}," if zone else "time_utc,") + ("source," if merged else "") + ",".join(f"{(j - 900) / 10:.1f}N_{i / 10:.1f}E" for j, i in names) + "\n")
         rows = max(256, 1_000_000 // len(names))  # lines held in memory at once
         for k in range(0, n, rows):
             e = min(n, k + rows)
@@ -528,39 +561,46 @@ def _retry(action, *args):
             time.sleep(0.1)
 
 
-def _readme(rec, count, a, b, step, fmt, with_maxima, name):
-    r, merged = REC[rec], rec == "mrg"
+def _readme(rec, count, a, b, step, zone, fmt, with_maxima, name):
+    r, merged, Z = REC[rec], rec == "mrg", zone_name(zone)
+    start = rec != "nrt" and zone and not a  # the missing first 2 h are part of the period
     t0 = (START + r["day0"]).astype("M8[m]")
     lines = [f"{r['name']} ({r['long']}) precipitation for {count} cell(s) in Greece", "",
-             f"Period: {t0 + a * 15} to {t0 + b * 15 - step} UTC (time stamps)",
-             "Values: " + ("mm/h. " if step == 15 else "mm. ") + NOTE[step],
-             "Missing values: " + ("_FillValue" if fmt == "nc" else "empty") + ". " + ("NRT starts at 2016-01-01 07:45 UTC and this copy ends on 2026-12-22." if rec == "nrt" else "There are none in this record.")]
+             f"Period: {t0 + _first_step(a, step, zone) * 15} to {t0 + b * 15 - step} {Z} (time stamps" + (", Athens winter time all year, without summer time)" if zone else ")"),
+             "Values: " + ("mm/h. " if step == 15 else "mm. ") + note(step, zone),
+             "Missing values: " + ("_FillValue" if fmt == "nc" else "empty") + ". " + (
+                 f"NRT starts at 2016-01-01 {7 + zone:02d}:45 {Z} and this copy ends on 2026-12-22." if rec == "nrt"
+                 else f"Only the first day, because the record starts at 1999-01-01 02:00 {Z}." if start and step == 1440 else "There are none in this record.")]
     if merged:
         lines += ["", MERGE, "Source of each value: " + ("variable source_flag, 1 = LR_adjusted, 2 = NRT, 3 = both" if fmt == "nc" else "column source, LR_adjusted, NRT or both")
                   + '. "both" marks a total or a year that spans the change on 2016-01-01.', ""]
-    lines += ["Grid: 0.1 degree. lat and lon are the cell centres. cells.csv gives the mean annual depth over the complete years of the record.",
+    lines += ["Grid: 0.1 degree. lat and lon are the cell centres. cells.csv gives the mean annual depth over the complete years of the record" + (", here years in UTC." if zone else "."),
               "Rounding: 0.01 mm/h, applied to the original float32 rates" + (", and again after the adjustment." if merged else ".")]
     if with_maxima:
-        lines += ["Annual maxima: depths in mm from sliding windows over the 15-min rates, for complete calendar years (UTC). A window counts in the year in which it ends. "
-                  "The 15-min depth is one rate times 0.25 h. Missing steps count as zero."]
+        lines += [f"Annual maxima: depths in mm from sliding windows over the 15-min rates, for complete calendar years ({Z}). A window counts in the year in which it ends. "
+                  "The 15-min depth is one rate times 0.25 h. Missing steps count as zero" + (", here the first 2 h of 1999." if start else ".")]
     lines += [""]
     if fmt == "nc":
         lines += ["In R:", f'  library(ncdf4); d <- nc_open("{name}.nc")', '  p <- ncvar_get(d, "precipitation")  # for several cells: lon, lat, time',
-                  '  t <- as.POSIXct("1999-01-01", tz = "UTC") + 60 * ncvar_get(d, "time")', "terra makes a layer of every time step, so use it for daily files or short periods.", ""]
+                  '  t <- as.POSIXct("1999-01-01", tz = "' + (f"Etc/GMT-{zone}" if zone else "UTC") + '") + 60 * ncvar_get(d, "time")' + (f"  # R writes {Z} as Etc/GMT-{zone}" if zone else "")]
+        if zone:
+            lines += [f"The time units in the file carry the offset +{zone:02d}:00. terra and CDO show {Z}; xarray and stars convert the times to UTC."]
+        lines += ["terra makes a layer of every time step, so use it for daily files or short periods.", ""]
     lines += ["Limits stated by Google: experimental product; rates capped at 75 mm/h, which can clip convective peaks; weaker skill over high mountains; " + r["caveat"] + ".", "",
               LICENCE, "https://developers.google.com/weathernext/guides/pardig",
               "The values were rounded and repackaged" + (", and LR was adjusted to NRT" if merged else "") + "; Google does not endorse this version.", ""]
     return "\r\n".join(lines)
 
 
-def build(folder, rec, chosen, a, b, step, fmt, with_maxima, name, progress=lambda done, total: None):
+def build(folder, rec, chosen, a, b, step, fmt, with_maxima, name, progress=lambda done, total: None, zone=2):
     """Write the data, cells.csv, README.txt and, if asked, annual_maxima_mm.csv into a new folder inside `folder`.
-    chosen: grid indices [(lat index, lon index)]; a, b: steps from the start of the record, on whole days.
+    chosen: grid indices [(lat index, lon index)]; a, b: steps from the start of the record, on whole days of the zone.
+    zone: 2 for UTC+2 all year (Athens winter time) or 0 for UTC.
     Returns the new folder and the size of its files. Nothing stays behind if this fails."""
     known = cells()
     order = sorted({tuple(c) for c in chosen}, key=lambda c: (c[0] // 5, c[1] // 5, c))
-    if rec not in REC or step not in NOTE or fmt not in ("nc", "csv"):
-        raise ValueError("Unknown record, time step or file type")
+    if rec not in REC or step not in NOTE or fmt not in ("nc", "csv") or zone not in ZONES:
+        raise ValueError("Unknown record, time step, file type or time zone")
     if not order or any(c not in known for c in order):
         raise ValueError("Select at least one Greek land cell")
     if a % DAY or b % DAY or not 0 <= a < b <= REC[rec]["nt"]:
@@ -583,12 +623,12 @@ def build(folder, rec, chosen, a, b, step, fmt, with_maxima, name, progress=lamb
         def keep(c, q):
             for y in maxima(q, a, rec):
                 s = _year_step(rec, y["year"])
-                source = [FLAG[flags(s, 1, _year_step(rec, y["year"] + 1) - s)[0]]] if merged else []
+                source = [FLAG[flags(s - 4 * zone, 1, _year_step(rec, y["year"] + 1) - s)[0]]] if merged else []
                 rows.append((-c[0], c[1], y["year"], ",".join([num((c[0] - 900) / 10), num(c[1] / 10), str(y["year"])] + source + [f"{(y['total'] + 20) // 40 / 10:.1f}"]
                                                              + [f"{(v + 2) // 4 / 100:.2f}" for v in y["depth"]])))
 
         part = os.path.join(target, f"~{name}.tmp")  # Dropbox skips names like this
-        (_netcdf if fmt == "nc" else _csv)(part, rec, order, a, b, step, lambda done: progress(done, len(order)), keep if with_maxima else None)
+        (_netcdf if fmt == "nc" else _csv)(part, rec, order, a, b, step, zone, lambda done: progress(done, len(order)), keep if with_maxima else None)
         _retry(os.replace, part, os.path.join(target, f"{name}.{fmt}"))
         text, listed = {}, sorted(order, key=lambda c: (-c[0], c[1]))
         col = REC[rec]["col"] + 1  # cells() puts the row number first
@@ -596,7 +636,7 @@ def build(folder, rec, chosen, a, b, step, fmt, with_maxima, name, progress=lamb
             f"{num((c[0] - 900) / 10)},{num(c[1] / 10)},{num(known[c][col])},{num(known[c][col + 2] / 100)}\n" for c in listed)
         if with_maxima:
             text["annual_maxima_mm.csv"] = "lat,lon,year," + ("source," if merged else "") + "annual_total," + ",".join(DUR_NAME) + "\n" + "".join(r[3] + "\n" for r in sorted(rows))
-        text["README.txt"] = _readme(rec, len(order), a, b, step, fmt, with_maxima, name)
+        text["README.txt"] = _readme(rec, len(order), a, b, step, zone, fmt, with_maxima, name)
         for n, s in text.items():
             with open(os.path.join(target, n), "w", encoding="ascii", newline="") as f:
                 f.write(s)
