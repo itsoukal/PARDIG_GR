@@ -15,6 +15,9 @@ const PARDIG = (() => {
     mrg: { name: 'PARDIG-merged', long: 'LR adjusted to NRT, then NRT', t0: Date.UTC(1999, 0, 1), nt: 980928, caveat: 'the merged record is a derived product, not one of Google\'s' },
   };
   const DAY = 96, J0 = 596064, J1 = J0 + 31; // merged record: steps of 2016-01-01 00:00, where the NRT file starts, and 07:45, its first value
+  // Times: zone 0 is UTC and zone 2 is UTC+2 all year (Athens winter time). The stored steps count from 00:00 UTC. Everywhere else a step counts from
+  // 00:00 of the chosen zone, so step s is the stored step s - lag. The first 2 h of a record are missing in UTC+2, and its last 2 h fall after the last whole day.
+  const lagOf = zone => 4 * (zone || 0), zoneName = zone => zone ? 'UTC+' + zone : 'UTC';
   const DUR = [1, 2, 4, 8, 12, 24, 48, 96, 192]; // in 15-min steps
   const DUR_NAME = ['15min', '30min', '1h', '2h', '3h', '6h', '12h', '24h', '48h'];
   const enc = new TextEncoder();
@@ -81,11 +84,17 @@ const PARDIG = (() => {
   const early = (rec, c, a, b) => { // request what a cell needs from step a to b
     for (const kind of rec !== 'mrg' ? [rec] : [...(a < J1 ? ['lr', 'maps'] : []), ...(b > J1 ? ['nrt'] : [])]) streams(kind, c).catch(() => {});
   };
-  async function series(rec, c, a, b) { // int16 values of steps a..b-1
-    if (rec === 'mrg') { // a and b fall on whole UTC days
-      const out = new Int16Array(b - a), [x, y] = await Promise.all([
-        a < J1 ? adjusted(c, a, Math.min(b, J0 + DAY)) : null, b > J1 ? series('nrt', c, Math.max(a, J1) - J0, b - J0) : null]);
-      if (x) out.set(x.subarray(0, Math.min(b, J1) - a));
+  async function series(rec, c, a, b, lag = 0) { // int16 values of steps a..b-1; -1 before the start of the record
+    if (!lag) return stored(rec, c, a, b);
+    const out = new Int16Array(b - a).fill(-1), from = Math.max(a, lag);
+    if (b > from) out.set(await stored(rec, c, from - lag, b - lag), from - a);
+    return out;
+  }
+  async function stored(rec, c, a, b) { // int16 values of the stored steps a..b-1
+    if (rec === 'mrg') { // the adjustment works on whole UTC days
+      const day = Math.floor(a / DAY) * DAY, out = new Int16Array(b - a), [x, y] = await Promise.all([
+        a < J1 ? adjusted(c, day, Math.min(Math.ceil(b / DAY) * DAY, J0 + DAY)) : null, b > J1 ? stored('nrt', c, Math.max(a, J1) - J0, b - J0) : null]);
+      if (x) out.set(x.subarray(a - day, Math.min(b, J1) - day));
       if (y) out.set(y, Math.max(a, J1) - a);
       return out;
     }
@@ -118,7 +127,7 @@ const PARDIG = (() => {
     });
   }
   async function adjusted(c, a, b) { // int16, whole UTC days only
-    const [q, map] = await Promise.all([series('lr', c, a, b), quantileMaps(c)]), out = new Int16Array(q.length), r = new Float64Array(DAY);
+    const [q, map] = await Promise.all([stored('lr', c, a, b), quantileMaps(c)]), out = new Int16Array(q.length), r = new Float64Array(DAY);
     const depth = () => { let s = 0; for (let k = 0; k < DAY; k++) s += r[k]; return s * 0.25; };
     const scaleTo = d => { const s = depth(), f = s > 0 ? d / s : 0; for (let k = 0; k < DAY; k++) r[k] = Math.min(75, r[k] * f); };
     for (let t = 0; t < q.length; t += DAY) {
@@ -133,7 +142,7 @@ const PARDIG = (() => {
     }
     return out;
   }
-  const FLAG = [, 'LR_adjusted', 'NRT', 'both'], flag = (s, f) => s + f <= J1 ? 1 : s >= J1 ? 2 : 3; // source of the f steps from s on
+  const FLAG = [, 'LR_adjusted', 'NRT', 'both'], flag = (s, f) => s + f <= J1 ? 1 : s >= J1 ? 2 : 3; // source of the f stored steps from s on
   function aggregate(q, f) { // sums of f steps, units 0.0025 mm; missing if any step is missing
     const o = new Int32Array(q.length / f);
     for (let i = 0, p = 0; i < o.length; i++) { let s = 0, gap = false; for (let k = 0; k < f; k++) { const v = q[p++]; if (v < 0) gap = true; else s += v; } o[i] = gap ? -1 : s; }
@@ -265,27 +274,29 @@ const PARDIG = (() => {
   const COPY = '2026-12-23: copied from the Zarr stores in gs://pardig_1 and rounded from float32 to 0.01 mm/h.';
   const iso = (o, s) => new Date(REC[o.rec].t0 + s * STEP_MS).toISOString();
   const WGS84 = 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AXIS["Latitude",NORTH],AXIS["Longitude",EAST],AUTHORITY["EPSG","4326"]]';
-  const NOTE = {
+  const NOTE = { // UTC stands for the chosen zone, see note()
     15: 'Instantaneous rate at the time stamp, not a 15-min total. Rates are capped at 75 mm/h in the source.',
     60: 'Hourly total from the four 15-min rates at :00, :15, :30 and :45, each taken to last 15 min. The time stamp is the start of the hour, UTC.',
     1440: 'Daily total from the 96 rates of the UTC day, each taken to last 15 min. The time stamp is the start of the day, UTC.',
   };
+  const note = o => NOTE[o.step].replaceAll('UTC', zoneName(o.zone));
+  const firstStep = o => o.step < 1440 ? Math.max(o.a, lagOf(o.zone)) : o.a; // 15-min and hourly files start at the first stored step
 
   async function netcdf(o, tick) {
-    const { cells, a, b, step, rec } = o, R = REC[rec], f = step / 15, n = (b - a) / f, rate = f === 1, type = rate ? 'i2' : 'i4', ct = Math.min(CH, n), nct = Math.ceil(n / ct);
+    const { cells, b, step, rec } = o, lag = lagOf(o.zone), a = firstStep(o), R = REC[rec], f = step / 15, n = (b - a) / f, rate = f === 1, type = rate ? 'i2' : 'i4', ct = Math.min(CH, n), nct = Math.ceil(n / ct);
     const h = new H5(), js = cells.map(c => c.j), is = cells.map(c => c.i);
     const j1 = Math.max(...js), i0 = Math.min(...is), nj = j1 - Math.min(...js) + 1, ni = Math.max(...is) - i0 + 1; // rows run from north to south, as GDAL expects with a GeoTransform
-    const whole = rec !== 'mrg' && rate && a === 0 && b === R.nt, ch = [];
+    const whole = rec !== 'mrg' && rate && a === lag && b === R.nt, ch = [];
     const pack = (arr, m, T) => { const p = new T(ct).fill(-1); p.set(arr.subarray(m * ct, (m + 1) * ct)); return deflate(shuffle(p)); };
     for (const c of cells) {
       let z;
       if (whole) z = await streams(rec, c);
       else {
-        const q = await series(rec, c, a, b), v = rate ? q : aggregate(q, f);
+        const q = await series(rec, c, a, b, lag), v = rate ? q : aggregate(q, f);
         z = await Promise.all(Array.from({ length: nct }, (_, m) => pack(v, m, rate ? Int16Array : Int32Array)));
       }
       z.forEach((s, m) => ch.push({ off: [m * ct, j1 - c.j, c.i - i0], at: h.put(s), size: s.length }));
-      if (o.maxima) o.maxima(c, await series(rec, c, a, b));
+      if (o.maxima) o.maxima(c, await series(rec, c, o.a, b, lag));
       tick();
     }
     ch.sort((x, y) => x.off[0] - y.off[0] || x.off[1] - y.off[1] || x.off[2] - y.off[2]);
@@ -293,18 +304,18 @@ const PARDIG = (() => {
     const T = Int32Array.from({ length: n }, (_, k) => (a + k * f) * 15 + (R.t0 - T0) / 6e4), tc = [];
     for (let m = 0; m < nct; m++) { const s = await pack(T, m, Int32Array); tc.push({ off: [m * ct], at: h.put(s), size: s.length }); }
     const bytes = x => new Uint8Array(x.buffer);
-    const time = h.chunked('i4', [n], [ct], tc, -1, dimAttrs('time', 0, [aStr('units', 'minutes since 1999-01-01 00:00:00'), aStr('calendar', 'proleptic_gregorian'), aStr('standard_name', 'time'), aStr('axis', 'T')]));
+    const time = h.chunked('i4', [n], [ct], tc, -1, dimAttrs('time', 0, [aStr('units', 'minutes since 1999-01-01 00:00:00' + (o.zone ? ` +0${o.zone}:00` : '')), aStr('calendar', 'proleptic_gregorian'), aStr('standard_name', 'time'), aStr('axis', 'T')]));
     const lat = h.contiguous('f8', [nj], bytes(Float64Array.from({ length: nj }, (_, k) => (j1 - k - 900) / 10)), dimAttrs('lat', 1, [aStr('units', 'degrees_north'), aStr('standard_name', 'latitude'), aStr('axis', 'Y')]));
     const lon = h.contiguous('f8', [ni], bytes(Float64Array.from({ length: ni }, (_, k) => (i0 + k) / 10)), dimAttrs('lon', 2, [aStr('units', 'degrees_east'), aStr('standard_name', 'longitude'), aStr('axis', 'X')]));
     const pr = h.chunked(type, [n, nj, ni], [ct, 1, 1], ch, -1, [h.dimensionList([time, lat, lon]), aNum('_Netcdf4Coordinates', 'i4', [0, 1, 2]), aNum('_FillValue', type, -1),
       aNum('scale_factor', 'f8', rate ? 0.01 : 0.0025), aNum('add_offset', 'f8', 0), aStr('units', rate ? 'mm h-1' : 'mm'), aStr('long_name', rate ? 'Precipitation rate' : step === 60 ? 'Hourly precipitation' : 'Daily precipitation'),
-      aStr('grid_mapping', 'crs'), aStr('cell_methods', rate ? 'time: point' : 'time: sum'), aStr('comment', NOTE[step])]);
+      aStr('grid_mapping', 'crs'), aStr('cell_methods', rate ? 'time: point' : 'time: sum'), aStr('comment', note(o))]);
     // GeoTransform lets GDAL (terra, QGIS) place a file that has a single row or column of cells
     const crs = h.contiguous('i4', [], bytes(Int32Array.of(0)), [aStr('grid_mapping_name', 'latitude_longitude'), aNum('semi_major_axis', 'f8', 6378137, true), aNum('inverse_flattening', 'f8', 298.257223563, true),
       aStr('spatial_ref', WGS84), aStr('GeoTransform', [(i0 - 0.5) / 10, 0.1, 0, (j1 - 899.5) / 10, 0, -0.1].join(' '))]);
     const vars = { time, lat, lon, crs, precipitation: pr };
     if (rec === 'mrg') { // the source is the same for every cell, so it is stored once per time step
-      const F = Int8Array.from({ length: n }, (_, k) => flag(a + k * f, f)), fc = [];
+      const F = Int8Array.from({ length: n }, (_, k) => flag(a + k * f - lag, f)), fc = [];
       for (let m = 0; m < nct; m++) { const s = await pack(F, m, Int8Array); fc.push({ off: [m * ct], at: h.put(s), size: s.length }); }
       vars.source_flag = h.chunked('i1', [n], [ct], fc, -1, [h.dimensionList([time]), aNum('_Netcdf4Coordinates', 'i4', [0]), aNum('_FillValue', 'i1', -1), aStr('long_name', 'Record that the values of this time step come from'),
         aNum('flag_values', 'i1', [1, 2, 3]), aStr('flag_meanings', FLAG.slice(1).join(' '))]);
@@ -316,15 +327,15 @@ const PARDIG = (() => {
   // ---------- CSV ----------
   const label = c => ((c.j - 900) / 10).toFixed(1) + 'N_' + (c.i / 10).toFixed(1) + 'E';
   async function csv(o, tick) {
-    const { cells, a, b, step, rec } = o, f = step / 15, n = (b - a) / f, cols = [], tag = rec === 'mrg' ? k => ',' + FLAG[flag(a + k * f, f)] : () => '';
-    for (const c of cells) { const q = await series(rec, c, a, b); if (o.maxima) o.maxima(c, q); cols.push(f === 1 ? q : aggregate(q, f)); tick(); }
+    const { cells, b, step, rec } = o, lag = lagOf(o.zone), a = firstStep(o), f = step / 15, n = (b - a) / f, cols = [], tag = rec === 'mrg' ? k => ',' + FLAG[flag(a + k * f - lag, f)] : () => '';
+    for (const c of cells) { const q = await series(rec, c, o.a, b, lag), v = q.subarray(a - o.a); if (o.maxima) o.maxima(c, q); cols.push(f === 1 ? v : aggregate(v, f)); tick(); }
     const txt = f === 1 ? Array.from({ length: 7501 }, (_, k) => String(k / 100)) : null;
     const num = f === 1 ? v => v < 0 ? '' : txt[v] : v => v < 0 ? '' : v ? String(+(v * 0.0025).toFixed(4)) : '0';
     const order = cells.map((c, m) => m).sort((x, y) => cells[y].j - cells[x].j || cells[x].i - cells[y].i); // north to south, west to east
     let k = -1; const ROWS = 4096;
     return new ReadableStream({
       pull(ctl) {
-        if (k < 0) { ctl.enqueue(enc.encode('time_utc,' + (rec === 'mrg' ? 'source,' : '') + order.map(m => label(cells[m])).join(',') + '\n')); k = 0; return; }
+        if (k < 0) { ctl.enqueue(enc.encode((o.zone ? `time_utc_plus_${o.zone},` : 'time_utc,') + (rec === 'mrg' ? 'source,' : '') + order.map(m => label(cells[m])).join(',') + '\n')); k = 0; return; }
         if (k >= n) { ctl.close(); return; }
         let s = '';
         for (const e = Math.min(n, k + ROWS); k < e; k++) {
@@ -368,18 +379,18 @@ const PARDIG = (() => {
     return new Blob(out, { type: 'application/zip' });
   }
 
-  // o: {rec: 'lr' | 'nrt' | 'mrg', cells, a, b, step: 15 | 60 | 1440, format: 'nc' | 'csv', maxima: bool, name}
+  // o: {rec: 'lr' | 'nrt' | 'mrg', cells, a, b, step: 15 | 60 | 1440, format: 'nc' | 'csv', maxima: bool, name, zone: 0 | 2}; a and b are steps on whole days of the zone
   async function build(o, progress = () => {}) {
-    const R = REC[o.rec];
+    const R = REC[o.rec], lag = lagOf(o.zone), Z = zoneName(o.zone), start = o.rec !== 'nrt' && lag && !o.a; // start: the missing first 2 h are part of the period
     const cells = [...o.cells].sort((x, y) => keyOf(x) < keyOf(y) ? -1 : keyOf(x) > keyOf(y) ? 1 : x.k - y.k), rows = new Map(), span = new Map();
     cells.forEach(c => { const s = span.get(keyOf(c)); if (s) s[1] = c.k; else span.set(keyOf(c), [c.k, c.k]); });
     cells.forEach(c => { c.span = span.get(keyOf(c)); });
     const firsts = cells.filter((c, m) => !m || keyOf(c) !== keyOf(cells[m - 1])), keys = firsts.map(keyOf);
     let done = 0;
-    const ahead = () => { const at = done < cells.length ? keys.indexOf(keyOf(cells[done])) : keys.length; firsts.slice(at, at + 5).forEach(c => early(o.rec, c, o.a, o.b)); };
+    const ahead = () => { const at = done < cells.length ? keys.indexOf(keyOf(cells[done])) : keys.length; firsts.slice(at, at + 5).forEach(c => early(o.rec, c, Math.max(0, o.a - lag), o.b - lag)); };
     const tick = () => { progress(++done, cells.length); ahead(); };
     ahead();
-    const mrg = o.rec === 'mrg', yearFlag = y => FLAG[flag((Date.UTC(y, 0, 1) - R.t0) / STEP_MS, (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1)) / STEP_MS)];
+    const mrg = o.rec === 'mrg', yearFlag = y => FLAG[flag((Date.UTC(y, 0, 1) - R.t0) / STEP_MS - lag, (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1)) / STEP_MS)];
     const fixed = (v, d) => { const u = 400 / 10 ** d; return (Math.floor((Math.round(v * 400) + u / 2) / u) / 10 ** d).toFixed(d); }; // depths are multiples of 0.0025 mm, so this rounds exactly
     const mx = o.maxima ? (c, q) => rows.set(c, maxima(q, o.a, R.t0).map(y => [(c.j - 900) / 10, c.i / 10, y.year, ...(mrg ? [yearFlag(y.year)] : []), fixed(y.total, 1), ...y.depth.map(v => fixed(v, 2))].join(',') + '\n').join('')) : null;
     const listed = [...cells].sort((x, y) => y.j - x.j || x.i - y.i); // north to south, west to east
@@ -390,24 +401,25 @@ const PARDIG = (() => {
     if (mx) files.push({ name: 'annual_maxima_mm.csv', text: 'lat,lon,year,' + (mrg ? 'source,' : '') + 'annual_total,' + DUR_NAME.join(',') + '\n' + listed.map(c => rows.get(c)).join('') });
     files.push({ name: 'README.txt', text: [
       R.name + ' (' + R.long + ') precipitation for ' + cells.length + ' cell(s) in Greece', '',
-      'Period: ' + iso(o, o.a).slice(0, 16) + ' to ' + iso(o, o.b - o.step / 15).slice(0, 16) + ' UTC (time stamps)',
-      'Values: ' + (o.step === 15 ? 'mm/h. ' : 'mm. ') + NOTE[o.step],
-      'Missing values: ' + (o.format === 'nc' ? '_FillValue' : 'empty') + '. ' + (o.rec === 'nrt' ? 'NRT starts at 2016-01-01 07:45 UTC and this copy ends on 2026-12-22.' : 'There are none in this record.'),
+      'Period: ' + iso(o, firstStep(o)).slice(0, 16) + ' to ' + iso(o, o.b - o.step / 15).slice(0, 16) + ' ' + Z + ' (time stamps' + (lag ? ', Athens winter time all year, without summer time)' : ')'),
+      'Values: ' + (o.step === 15 ? 'mm/h. ' : 'mm. ') + note(o),
+      'Missing values: ' + (o.format === 'nc' ? '_FillValue' : 'empty') + '. ' + (o.rec === 'nrt' ? `NRT starts at 2016-01-01 ${lag ? '09' : '07'}:45 ${Z} and this copy ends on 2026-12-22.` : start && o.step === 1440 ? `Only the first day, because the record starts at 1999-01-01 02:00 ${Z}.` : 'There are none in this record.'),
       ...(mrg ? ['', MERGE, 'Source of each value: ' + (o.format === 'nc' ? 'variable source_flag, 1 = LR_adjusted, 2 = NRT, 3 = both' : 'column source, LR_adjusted, NRT or both') + '. "both" marks a total or a year that spans the change on 2016-01-01.', ''] : []),
-      'Grid: 0.1 degree. lat and lon are the cell centres. cells.csv gives the mean annual depth over the complete years of the record.',
+      'Grid: 0.1 degree. lat and lon are the cell centres. cells.csv gives the mean annual depth over the complete years of the record' + (lag ? ', here years in UTC.' : '.'),
       'Rounding: 0.01 mm/h, applied to the original float32 rates' + (mrg ? ', and again after the adjustment.' : '.'),
-      ...(mx ? ['Annual maxima: depths in mm from sliding windows over the 15-min rates, for complete calendar years (UTC). A window counts in the year in which it ends. The 15-min depth is one rate times 0.25 h. Missing steps count as zero.'] : []), '',
-      ...(o.format === 'nc' ? ['In R:', '  library(ncdf4); d <- nc_open("' + o.name + '.nc")', '  p <- ncvar_get(d, "precipitation")  # for several cells: lon, lat, time', '  t <- as.POSIXct("1999-01-01", tz = "UTC") + 60 * ncvar_get(d, "time")',
+      ...(mx ? ['Annual maxima: depths in mm from sliding windows over the 15-min rates, for complete calendar years (' + Z + '). A window counts in the year in which it ends. The 15-min depth is one rate times 0.25 h. Missing steps count as zero' + (start ? ', here the first 2 h of 1999.' : '.')] : []), '',
+      ...(o.format === 'nc' ? ['In R:', '  library(ncdf4); d <- nc_open("' + o.name + '.nc")', '  p <- ncvar_get(d, "precipitation")  # for several cells: lon, lat, time', '  t <- as.POSIXct("1999-01-01", tz = "' + (lag ? `Etc/GMT-${o.zone}` : 'UTC') + '") + 60 * ncvar_get(d, "time")' + (lag ? `  # R writes ${Z} as Etc/GMT-${o.zone}` : ''),
+        ...(lag ? ['The time units in the file carry the offset +0' + o.zone + ':00. terra and CDO show ' + Z + '; xarray and stars convert the times to UTC.'] : []),
         'terra makes a layer of every time step, so use it for daily files or short periods.', ''] : []),
       'Limits stated by Google: experimental product; rates capped at 75 mm/h, which can clip convective peaks; weaker skill over high mountains; ' + R.caveat + '.', '',
       LICENCE, 'https://developers.google.com/weathernext/guides/pardig', 'The values were rounded and repackaged' + (mrg ? ', and LR was adjusted to NRT' : '') + '; Google does not endorse this version.', ''].join('\r\n') });
     return zip(files);
   }
-  async function inspect({ rec, cell }) {
-    const q = await series(rec, cell, 0, REC[rec].nt);
+  async function inspect({ rec, cell, zone }) {
+    const q = await series(rec, cell, 0, REC[rec].nt, lagOf(zone));
     return { years: maxima(q, 0, REC[rec].t0), q };
   }
-  return { REC, JOIN: J1, STEP_MS, DUR, DUR_NAME, build, inspect, series, setBase: b => { base = b; } };
+  return { REC, JOIN: J1, STEP_MS, DUR, DUR_NAME, lagOf, zoneName, build, inspect, series, setBase: b => { base = b; } };
 })();
 
 if (typeof importScripts === 'function') {

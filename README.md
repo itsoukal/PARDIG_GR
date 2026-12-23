@@ -2,7 +2,7 @@
 
 **Open the app: https://itsoukal.github.io/PARDIG_GR/**
 
-Pick 0.1° cells on a map of Greece and save their rainfall series, every 15 minutes, hourly or daily, as NetCDF or CSV. A table of annual maxima, from 15 min to 48 h, can be added; they are [sliding-window maxima](#annual-maxima). Cells can also be chosen by coordinates or with a basin outline (shapefile, GeoJSON or KML). Everything runs in the browser: there is nothing to install, and an outline stays on your computer. The page makes files of up to 100 cells and about 10 MB.
+Pick 0.1° cells on a map of Greece and save their rainfall series, every 15 minutes, hourly or daily, as NetCDF or CSV. Time stamps, days and years are in Athens winter time (UTC+2 all year) or in UTC, as you choose. A table of annual maxima, from 15 min to 48 h, can be added; they are [sliding-window maxima](#annual-maxima). Cells can also be chosen by coordinates or with a basin outline (shapefile, GeoJSON or KML). Everything runs in the browser: there is nothing to install, and an outline stays on your computer. The page makes files of up to 100 cells and about 10 MB.
 
 [PARDIG](https://developers.google.com/weathernext/guides/pardig) is an AI-based global rainfall estimate by Google DeepMind and Google Research. This repository holds a copy of it for the 2,101 land cells of Greece.
 
@@ -18,7 +18,7 @@ Python scripts can read the series directly from the app's files, see its `READM
 
 ## Records
 
-| Record | Period (UTC) | What it is |
+| Record | Period, UTC | What it is |
 |---|---|---|
 | LR | 1999-01-01 to 2023-12-31 | Google's long record |
 | NRT | 2016-01-01 07:45 to 2026-12-22 | Google's near-real-time record, copied on 2026-12-23 |
@@ -26,15 +26,21 @@ Python scripts can read the series directly from the app's files, see its `READM
 
 Values are rounded to 0.01 mm/h. The 15-min values are rates at one instant. Hourly and daily depths take each rate to last 15 min.
 
+## Time zone
+
+The page starts with Athens time and can switch to UTC. Athens time here is UTC+2 all year, without summer time, so every day has 24 hours and in summer the time stamps are 1 h behind the clock. The choice holds for the charts, the time stamps, the hours and days that are summed, and the years of the annual maxima. The rates are the same in both; only their time stamps differ by 2 h.
+
+In Athens time the LR and merged records start at 02:00 on 1 January 1999, and the last 2 h of each record are left out because they fall after its last whole day. NetCDF files in Athens time have the offset `+02:00` in their time units: R (`ncdf4`, `terra`) and CDO show Athens time, while `xarray` and `stars` convert the times to UTC.
+
 ## Annual maxima
 
-The annual maxima are sliding-window maxima. For a duration $d$, a window moves over the 15-min rates in steps of 15 min, and the largest depth of each calendar year (UTC) is kept:
+The annual maxima are sliding-window maxima. For a duration $d$, a window moves over the 15-min rates in steps of 15 min, and the largest depth of each calendar year, in the chosen time zone, is kept:
 
 $$
 M_d(y) = \max_{t \in y} \left[ \Delta t \sum_{k=0}^{n-1} r(t - k \Delta t) \right], \quad n = \frac{d}{\Delta t} \qquad (1)
 $$
 
-Here $M_d(y)$ is the maximum depth (mm) of year $y$, $r(t)$ the rate (mm/h) at time stamp $t$, and $\Delta t = 0.25$ h. In Equation (1), $t$ is the last time stamp of the window, so a window counts in the year in which it ends. The 15-min maximum is the highest single rate times 0.25 h. Missing steps count as zero; only the first 31 steps of NRT are missing.
+Here $M_d(y)$ is the maximum depth (mm) of year $y$, $r(t)$ the rate (mm/h) at time stamp $t$, and $\Delta t = 0.25$ h. In Equation (1), $t$ is the last time stamp of the window, so a window counts in the year in which it ends. The 15-min maximum is the highest single rate times 0.25 h. Missing steps count as zero: the first 31 steps of NRT and, in Athens time, the first 2 h of each record.
 
 ## Before you use the numbers
 
@@ -47,7 +53,7 @@ Here $M_d(y)$ is the maximum depth (mm) of year $y$, $r(t)$ the rate (mm/h) at t
 
 - `index.html` and `page.js`: the page. `engine.js`: reads the packed data and writes NetCDF-4, CSV and zip files in the browser.
 - `data/`: the packed records, and the maps that make the merged record. The format is described at the top of `engine.js`. The page asks the server only for the bytes of the chosen cells, about 0.1 MB for 25 years of one cell.
-- `cells.json`: one row per cell: latitude and longitude index, row in its 5 × 5 block, then for LR, NRT and merged the mean annual depth (mm), wet time steps (%), highest rate (0.01 mm/h) and packed size (bytes). Latitude is the first index / 10 − 90, longitude the second / 10.
+- `cells.json`: one row per cell: latitude and longitude index, row in its 5 × 5 block, then for LR, NRT and merged the mean annual depth (mm, years in UTC), wet time steps (%), highest rate (0.01 mm/h) and packed size (bytes). Latitude is the first index / 10 − 90, longitude the second / 10.
 - `outline.json`: coastline and borders for the map.
 
 After a change to `page.js` or `engine.js`, also change the `?v=` that follows its name in `index.html` and `page.js`. Otherwise a browser may keep using the old file for some minutes.
